@@ -1,0 +1,29 @@
+#pragma once
+
+#include <juce_gui_basics/juce_gui_basics.h>
+
+namespace stu
+{
+    /** Base for the body of the window in each mode (Track/TrackView, Master/MasterView).
+        The editor tells it the current UI scale; it lays itself out to fit any size. */
+    class ModeView : public juce::Component
+    {
+    public:
+        void setUiScale (float newScale)
+        {
+            if (! juce::approximatelyEqual (uiScale, newScale))
+            {
+                uiScale = newScale;
+                resized();
+                repaint();
+            }
+        }
+
+    protected:
+        /** A base size (at the default window size) multiplied by the UI scale. */
+        float px (float base) const noexcept   { return base * uiScale; }
+        int ipx (float base) const noexcept    { return juce::roundToInt (base * uiScale); }
+
+        float uiScale = 1.0f;
+    };
+}

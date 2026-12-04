@@ -1,0 +1,131 @@
+#include "HeaderBar.h"
+#include "Branding.h"
+#include "Theme.h"
+
+namespace stu
+{
+namespace
+{
+    constexpr int trackModeId  = 1;
+    constexpr int masterModeId = 2;
+}
+
+//==============================================================================
+HeaderBar::Title::Title()
+{
+    setMouseCursor (juce::MouseCursor::PointingHandCursor);
+    setTooltip ("About Stu-Stu-Studio");
+}
+
+void HeaderBar::Title::paint (juce::Graphics& g)
+{
+    auto area = getLocalBounds().toFloat();
+    const float h = area.getHeight();
+
+    Theme::drawLogo (g, area.removeFromLeft (h).reduced (h * 0.08f));
+    area.removeFromLeft (h * 0.18f);
+
+    const bool hover = isMouseOver (true);
+    auto titleArea = area.removeFromTop (h * 0.56f);
+
+    g.setColour (hover ? Colours::accent : Colours::text);
+    g.setFont (Theme::font (h * 0.40f, true));
+    g.drawFittedText (branding::pluginName, titleArea.toNearestInt(), juce::Justification::bottomLeft, 1, 0.75f);
+
+    g.setColour (Colours::textDim);
+    g.setFont (Theme::font (h * 0.27f));
+    g.drawFittedText (branding::designedBy, area.toNearestInt(), juce::Justification::topLeft, 1, 0.75f);
+}
+
+void HeaderBar::Title::mouseUp (const juce::MouseEvent& e)
+{
+    if (e.mouseWasClicked() && onClick != nullptr)
+        onClick();
+}
+
+//==============================================================================
+HeaderBar::HeaderBar()
+{
+    title.onClick = [this] { if (onTitleClicked) onTitleClicked(); };
+    addAndMakeVisible (title);
+
+    modeCaption.setText ("Mode", juce::dontSendNotification);
+    modeCaption.setJustificationType (juce::Justification::centredRight);
+    modeCaption.setColour (juce::Label::textColourId, Colours::textDim);
+    addAndMakeVisible (modeCaption);
+
+    modeBox.addItem ("Track",  trackModeId);
+    modeBox.addItem ("Master", masterModeId);
+    modeBox.setTooltip ("Track: put one on every track.  Master: put one on the master bus to see the 3D view.");
+    modeBox.onChange = [this]
+    {
+        if (onModeChosen != nullptr)
+            onModeChosen (modeBox.getSelectedId() == masterModeId ? PluginMode::master : PluginMode::track);
+    };
+    addAndMakeVisible (modeBox);
+
+    sizeButton.setTooltip ("Window size: 50% to 300%, or fit to screen. You can also drag the bottom-right corner.");
+    sizeButton.onClick = [this] { if (onSizeButtonClicked) onSizeButtonClicked(); };
+    addAndMakeVisible (sizeButton);
+}
+
+void HeaderBar::setMode (PluginMode m)
+{
+    modeBox.setSelectedId (m == PluginMode::master ? masterModeId : trackModeId, juce::dontSendNotification);
+}
+
+void HeaderBar::setUiScale (float s)
+{
+    uiScale = s;
+    resized();
+    repaint();
+}
+
+int HeaderBar::heightFor (PluginMode m, float s)
+{
+    return juce::roundToInt ((m == PluginMode::master ? 56.0f : 46.0f) * s);
+}
+
+void HeaderBar::paint (juce::Graphics& g)
+{
+    g.fillAll (Colours::header);
+    g.setColour (Colours::panelOutline);
+    g.fillRect (getLocalBounds().removeFromBottom (juce::jmax (1, juce::roundToInt (uiScale))));
+}
+
+void HeaderBar::resized()
+{
+    const float s = uiScale;
+    auto area = getLocalBounds().reduced (juce::roundToInt (10.0f * s), juce::roundToInt (6.0f * s));
+    const int controlH = juce::jmin (area.getHeight(), juce::roundToInt (28.0f * s));
+    const int gap = juce::roundToInt (8.0f * s);
+
+    const auto centreV = [&area, controlH] (juce::Rectangle<int> r)
+    {
+        return r.withSizeKeepingCentre (r.getWidth(), controlH).withY (area.getCentreY() - controlH / 2);
+    };
+
+    sizeButton.setBounds (centreV (area.removeFromRight (juce::roundToInt (58.0f * s))));
+    area.removeFromRight (gap);
+    modeBox.setBounds (centreV (area.removeFromRight (juce::roundToInt (92.0f * s))));
+
+    // The "Mode" caption only appears when there is room for it.
+    const int captionW = juce::roundToInt (44.0f * s);
+    const bool roomForCaption = area.getWidth() - captionW > juce::roundToInt (190.0f * s);
+    modeCaption.setVisible (roomForCaption);
+
+    if (roomForCaption)
+    {
+        modeCaption.setFont (Theme::font (13.0f * s));
+        modeCaption.setBounds (centreV (area.removeFromRight (captionW)));
+    }
+
+    area.removeFromRight (gap);
+
+    // Title: as wide as its text needs (so clicks off to the right don't open About).
+    const float titleH = (float) area.getHeight();
+    const int textW = juce::jmax (juce::GlyphArrangement::getStringWidthInt (Theme::font (titleH * 0.40f, true), "Stu-Stu-Studio"),
+                                  juce::GlyphArrangement::getStringWidthInt (Theme::font (titleH * 0.27f), "Designed by R.J."));
+    title.setBounds (area.withWidth (juce::jmin (area.getWidth(), juce::roundToInt (titleH * 1.18f) + textW + 4)));
+}
+}

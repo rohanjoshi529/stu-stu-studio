@@ -1,0 +1,86 @@
+Stu-Stu-Studio  -  3D mix visualizer
+Designed by R.J.
+===================================
+
+WHAT'S IN THIS ZIP
+------------------
+  Stu-Stu-Studio.vst3          The plug-in (a folder - copy the whole folder).
+  Standalone\Stu-Stu-Studio.exe  A stand-alone app version, for quick testing.
+  README-INSTALL.txt           This file.
+
+The plug-in is 64-bit VST3 for Windows. Nothing else needs installing.
+
+
+1. INSTALL
+----------
+  1. Close your DAW.
+  2. Copy the whole "Stu-Stu-Studio.vst3" folder into:
+
+         C:\Program Files\Common Files\VST3
+
+     (Paste it in File Explorer: type that path into the address bar and press
+     Enter. Windows will ask for administrator permission - click Continue.)
+  3. Start your DAW and let it scan for new plug-ins (see below).
+
+  To update to a newer build: close the DAW, delete the old
+  "Stu-Stu-Studio.vst3" folder there, and copy in the new one.
+
+  If Windows blocks the file: right-click the downloaded zip > Properties >
+  tick "Unblock" > OK, then unzip it again.
+
+
+2. RESCAN IN YOUR DAW
+---------------------
+  Tracktion Waveform 14
+    Settings (cog icon) > Plugins > "Scan for new plugins".
+    If it does not appear: in the same page make sure
+    C:\Program Files\Common Files\VST3 is in the list of VST3 folders, and if
+    Stu-Stu-Studio is listed as "blacklisted" / failed, remove it from that list
+    and scan again.
+    It is listed under the maker "R.J." and the category Analyzer.
+
+  Ableton Live
+    Options > Preferences > Plug-ins > turn on "Use VST3 Plug-in System Folders",
+    then click "Rescan" (hold Alt while clicking for a full rescan).
+
+  FL Studio
+    Options > Manage plugins > "Find more plugins" (or "Find plugins" with
+    "Verify plugins" ticked). Then star it to add it to the plugin database.
+
+  Cubase / Nuendo
+    Studio > VST Plug-in Manager > click the "Refresh" button (circular arrows).
+
+  Studio One
+    Studio One > Options > Locations > VST Plug-ins > "Reset Blacklist", then
+    restart Studio One (it scans on startup).
+
+  Reaper
+    Options > Preferences > Plug-ins > VST > "Re-scan".
+
+  Bitwig Studio
+    Settings > Locations > Plug-in locations: make sure "VST3" system folder is
+    enabled; Bitwig rescans automatically (or click "Rescan").
+
+
+3. HOW TO USE IT
+----------------
+  Every Stu-Stu-Studio instance has a Mode switch (top-right of its window):
+
+  * Track mode  - put one on EVERY track you want to see.
+                  In Waveform, put it AFTER the track's "Volume & Pan" plug-in,
+                  so it sees your fader and pan moves.
+                  In DAWs where plug-ins come before the fader, use its own
+                  Volume and Pan knobs instead of the DAW's fader.
+                  With Volume at 0 dB and Pan at C, the audio is not changed at all.
+
+  * Master mode - put ONE on the master bus. It collects every Track-mode
+                  instance and shows the 3D view of your mix.
+                  (This first version is a preview: the 3D view is coming next.)
+
+  Window size:
+  * Drag the bottom-right corner to resize.
+  * Or click "Size" for 50% ... 300%, or "Fit to screen".
+  * Each instance remembers its own size, and new instances open at the last
+    size you used.
+
+  Click the "Stu-Stu-Studio" title to see the About box and version.

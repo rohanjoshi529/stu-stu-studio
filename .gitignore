@@ -1,0 +1,17 @@
+# Build output
+/build/
+/build-*/
+/out/
+# Local JUCE download cache used by the GitHub Actions workflow
+/.juce-cache/
+# Packaging / test output from CI
+/dist/
+/pluginval/
+/pluginval-logs/
+# Editors / OS
+.vs/
+.vscode/
+.idea/
+*.user
+.DS_Store
+Thumbs.db

@@ -1,0 +1,91 @@
+# Stu-Stu-Studio — 3D mix visualizer audio plugin. Designed by R.J.
+#
+# One plugin target with two modes (Track / Master). Code is split into:
+#   Source/Shared  — processor, editor shell, branding, theme, window sizing
+#   Source/Track   — Track-mode UI and per-track Volume/Pan
+#   Source/Master  — Master-mode UI (the 3D view will live here)
+#
+# JUCE is downloaded automatically with FetchContent. To use a JUCE copy that
+# is already on disk (the GitHub Actions workflow does this to cache it), pass
+#   -DFETCHCONTENT_SOURCE_DIR_JUCE=/path/to/JUCE
+
+cmake_minimum_required(VERSION 3.22)
+
+project(StuStuStudio VERSION 0.1.0 LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+# Windows: link the C++ runtime statically so users never need to install a
+# "Visual C++ Redistributable" to load the plugin.
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+
+# macOS (future): universal binary, reasonable minimum OS.
+set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "")
+set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "")
+
+#-------------------------------------------------------------------------------
+# JUCE (version is kept in one place: cmake/juce-version.txt)
+file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/juce-version.txt" STU_JUCE_GIT_TAG LIMIT_COUNT 1)
+string(STRIP "${STU_JUCE_GIT_TAG}" STU_JUCE_GIT_TAG)
+
+include(FetchContent)
+FetchContent_Declare(JUCE
+    GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
+    GIT_TAG        ${STU_JUCE_GIT_TAG}
+    GIT_SHALLOW    TRUE
+    GIT_PROGRESS   TRUE)
+FetchContent_MakeAvailable(JUCE)
+
+#-------------------------------------------------------------------------------
+# The plugin
+juce_add_plugin(StuStuStudio
+    PRODUCT_NAME                "Stu-Stu-Studio"
+    COMPANY_NAME                "R.J."
+    BUNDLE_ID                   com.rj.stustustudio
+    DESCRIPTION                 "3D mix visualizer - Designed by R.J."
+    VERSION                     ${PROJECT_VERSION}
+    PLUGIN_MANUFACTURER_CODE    Rjay
+    PLUGIN_CODE                 Stu3
+    FORMATS                     VST3 Standalone
+    IS_SYNTH                    FALSE
+    NEEDS_MIDI_INPUT            FALSE
+    NEEDS_MIDI_OUTPUT           FALSE
+    IS_MIDI_EFFECT              FALSE
+    EDITOR_WANTS_KEYBOARD_FOCUS FALSE
+    VST3_CATEGORIES             Fx Analyzer
+    AU_MAIN_TYPE                kAudioUnitType_Effect
+    COPY_PLUGIN_AFTER_BUILD     FALSE)
+
+target_sources(StuStuStudio PRIVATE
+    Source/Shared/PluginProcessor.cpp
+    Source/Shared/PluginEditor.cpp
+    Source/Shared/HeaderBar.cpp
+    Source/Shared/AboutOverlay.cpp
+    Source/Shared/Theme.cpp
+    Source/Shared/WindowSizing.cpp
+    Source/Track/TrackView.cpp
+    Source/Master/MasterView.cpp)
+
+target_include_directories(StuStuStudio PRIVATE Source)
+
+target_compile_definitions(StuStuStudio PUBLIC
+    JUCE_WEB_BROWSER=0
+    JUCE_USE_CURL=0
+    JUCE_VST3_CAN_REPLACE_VST2=0
+    JUCE_STRICT_REFCOUNTEDPOINTER=1
+    STU_JUCE_VERSION_STRING="${STU_JUCE_GIT_TAG}")
+
+target_link_libraries(StuStuStudio
+    PRIVATE
+        juce::juce_audio_utils
+    PUBLIC
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_lto_flags
+        juce::juce_recommended_warning_flags)
+
+if(MSVC)
+    # Compile source files in parallel inside the single Visual Studio project.
+    target_compile_options(StuStuStudio PRIVATE /MP)
+endif()
