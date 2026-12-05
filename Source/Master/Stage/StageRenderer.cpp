@@ -243,6 +243,16 @@ void StageRenderer::addQuad (Vec3 c, float halfW, float halfH, juce::Colour colo
     }
 }
 
+void StageRenderer::addDots (Vec3 from, Vec3 to, juce::Colour colour, float alpha, float size, float spacing)
+{
+    const auto d = to - from;
+    const float len = d.length();
+    const int n = juce::jlimit (1, 400, (int) (len / spacing));
+
+    for (int i = 0; i <= n; ++i)
+        addQuad (from + d * ((float) i / (float) n), size, size, colour, alpha, dot, facing);
+}
+
 void StageRenderer::buildScene (const StageSnapshot& snap, const FrameInfo& frame)
 {
     vertices.clear();
@@ -274,6 +284,23 @@ void StageRenderer::buildScene (const StageSnapshot& snap, const FrameInfo& fram
         addQuad ({ 0.0f, 0.0f, loudnessToZ (v, snap.range, g) }, widthLen, lineHalf, style.grid,
                  front ? style.gridMajorAlpha : (major ? style.gridAlpha : style.gridAlpha * 0.55f),
                  lineAcrossY, onFloor, linePx * (front ? 1.4f : 1.0f));
+    }
+
+    // Pan crowding: an orange glow on the floor under the crowded spot.
+    for (const auto& c : snap.crowds)
+        addQuad ({ c.x, 0.002f, c.z }, c.halfWidth, c.halfDepth, style.crowd, style.crowdAlpha, floorFill, onFloor);
+
+    // Snapshot overlay: thin outlines where the tracks were, joined to where they are now.
+    for (const auto& gh : snap.ghosts)
+    {
+        const auto colour = gh.colourARGB != 0 ? juce::Colour (gh.colourARGB).withAlpha (1.0f) : style.fallbackTrack;
+
+        if (gh.hasCurrent && (gh.currentPosition - gh.position).length() > 0.2f)
+            addDots (gh.position, gh.currentPosition, colour, style.snapshotGhostAlpha * 0.5f, style.targetDotSize * 0.7f,
+                     style.targetDotSpacing * 1.4f);
+
+        addQuad (gh.position, gh.radius * gh.stretch * 1.22f, gh.radius * 1.22f, colour, style.snapshotGhostAlpha, ring, facing,
+                 style.snapshotRingPx * pixelScale);
     }
 
     // Tracks, drawn back to front so see-through parts blend correctly.
@@ -330,6 +357,28 @@ void StageRenderer::buildScene (const StageSnapshot& snap, const FrameInfo& fram
         if (t.clipRing > 0.0f)
             addQuad (t.position, rx * style.clipRingSize, ry * style.clipRingSize, style.clip, t.clipRing, ring, facing,
                      3.0f * pixelScale);
+
+        // Mono fold: orange / red ring around tracks that lose a lot in mono.
+        if (snap.monoFold && t.monoValid && t.monoSeverity > 0)
+            addQuad (t.position, rx * 1.3f, ry * 1.3f, t.monoSeverity > 1 ? style.monoBad : style.monoWarn, 0.85f * alpha,
+                     ring, facing, 2.0f * pixelScale);
+
+        // Target: a see-through ghost where the track should be, and a dotted line to it.
+        if (t.hasTarget)
+        {
+            const auto lineColour = t.targetOk ? style.targetOk : style.targetAway;
+            const float gr = t.targetRadius;
+
+            if ((t.targetPosition - t.position).length() > 0.05f)
+                addDots (t.position, t.targetPosition, lineColour, 0.9f, style.targetDotSize, style.targetDotSpacing);
+
+            addQuad (t.targetPosition, gr * t.stretch * 1.6f, gr * 1.6f, colour, style.targetGhostAlpha * 0.5f, glow, facing);
+            addQuad (t.targetPosition, gr * t.stretch, gr, colour, style.targetGhostAlpha, wireSphere, facing, style.busWireLines);
+            addQuad (t.targetPosition, gr * t.stretch * 1.2f, gr * 1.2f, lineColour, 0.9f, ring, facing, 1.6f * pixelScale);
+
+            if (t.targetOk)
+                addQuad (t.position, rx * 1.45f, ry * 1.45f, style.targetOk, 0.9f, ring, facing, 2.0f * pixelScale);
+        }
     }
 
     juce::ignoreUnused (frame);
@@ -419,6 +468,60 @@ void StageRenderer::drawLabels (juce::OpenGLContext& context, const StageSnapsho
         boxes.push_back (box);
     }
 
+    // Tool tags (HOLD, MONO FOLD, the compared snapshot) under the buttons, top left.
+    struct Tag { juce::String text; juce::Colour colour; juce::Rectangle<float> bounds; };
+    std::vector<Tag> tags;
+    const auto tagFont = Theme::font (11.5f * s, true);
+    {
+        float buttonsBottom = 8.0f * s;
+        float leftButtonsBottom = 8.0f * s;
+
+        for (const auto& b : frame.buttons)
+        {
+            buttonsBottom = juce::jmax (buttonsBottom, b.bounds.getBottom());
+
+            if (b.bounds.getX() < W * 0.4f)
+                leftButtonsBottom = juce::jmax (leftButtonsBottom, b.bounds.getBottom());
+        }
+
+        juce::ignoreUnused (buttonsBottom);
+        float x = 8.0f * s;
+        const float y = leftButtonsBottom + 6.0f * s, h = 20.0f * s;
+
+        const auto addTag = [&] (const juce::String& text, juce::Colour colour)
+        {
+            const float w = juce::GlyphArrangement::getStringWidth (tagFont, text) + 16.0f * s;
+            tags.push_back ({ text, colour, { x, y, w, h } });
+            x += w + 5.0f * s;
+        };
+
+        if (snap.holdTag.isNotEmpty())       addTag (snap.holdTag, style.holdTag);
+        if (snap.monoFold)                   addTag ("MONO FOLD", style.monoWarn);
+        if (snap.overlayName.isNotEmpty())   addTag ("Comparing: " + snap.overlayName, juce::Colours::white.withAlpha (0.85f));
+    }
+
+    // Left / right weight of the mix, bottom left.
+    juce::Rectangle<float> weightArea;
+
+    if (snap.leftWeight >= 0.0f && W > 300.0f * s)
+        weightArea = { 8.0f * s, H - 30.0f * s, juce::jmin (230.0f * s, W * 0.4f), 22.0f * s };
+
+    for (const auto& tag : tags)
+    {
+        LabelBox box;
+        box.x = tag.bounds.getX(); box.y = tag.bounds.getY(); box.w = tag.bounds.getWidth(); box.h = tag.bounds.getHeight();
+        box.priority = 1000000; box.fixed = true;
+        boxes.push_back (box);
+    }
+
+    if (! weightArea.isEmpty())
+    {
+        LabelBox box;
+        box.x = weightArea.getX(); box.y = weightArea.getY(); box.w = weightArea.getWidth(); box.h = weightArea.getHeight();
+        box.priority = 1000000; box.fixed = true;
+        boxes.push_back (box);
+    }
+
     const size_t firstAxis = boxes.size();
 
     // Axis labels: pan along the front edge, loudness along the left edge.
@@ -462,7 +565,7 @@ void StageRenderer::drawLabels (juce::OpenGLContext& context, const StageSnapsho
     const auto nameFont = Theme::font (style.labelNamePx * s, true);
     const auto numberFont = Theme::font (style.labelNumbersPx * s);
     const float pad = 4.0f * s;
-    std::vector<juce::String> line2, line3;
+    std::vector<juce::String> line2, line3, monoLines;
 
     for (const auto& t : snap.tracks)
     {
@@ -475,11 +578,21 @@ void StageRenderer::drawLabels (juce::OpenGLContext& context, const StageSnapsho
                               : juce::String())
                   + "width " + format::percent (t.width) + "%   pan " + juce::String (t.pan * 100.0f, 1);
 
-        const float w = juce::jmax (juce::GlyphArrangement::getStringWidth (nameFont, t.name),
-                                    juce::GlyphArrangement::getStringWidth (numberFont, numbers),
-                                    extra.isEmpty() ? 0.0f : juce::GlyphArrangement::getStringWidth (numberFont, extra))
+        juce::String mono;
+
+        if (snap.monoFold && t.monoValid)
+            mono = (t.monoLossDb > -0.05f ? juce::String ("no loss in mono")
+                                          : juce::String (t.monoLossDb, 1) + " dB in mono")
+                 + (t.phaseProblem ? "  (phase!)" : "");
+
+        const float w = juce::jmax (juce::jmax (juce::GlyphArrangement::getStringWidth (nameFont, t.name),
+                                                juce::GlyphArrangement::getStringWidth (numberFont, numbers)),
+                                    juce::jmax (extra.isEmpty() ? 0.0f : juce::GlyphArrangement::getStringWidth (numberFont, extra),
+                                                mono.isEmpty() ? 0.0f : juce::GlyphArrangement::getStringWidth (numberFont, mono)))
                         + 2.0f * pad + 3.0f * s;
-        const float h = nameFont.getHeight() + numberFont.getHeight() * (extra.isEmpty() ? 1.0f : 2.0f) + 2.0f * pad;
+        const float h = nameFont.getHeight()
+                      + numberFont.getHeight() * (1.0f + (extra.isEmpty() ? 0.0f : 1.0f) + (mono.isEmpty() ? 0.0f : 1.0f))
+                      + 2.0f * pad;
 
         const auto anchor = toScreen (t.position + Vec3 { 0.0f, t.radius * 1.1f, 0.0f });
         LabelBox box;
@@ -495,6 +608,53 @@ void StageRenderer::drawLabels (juce::OpenGLContext& context, const StageSnapsho
         boxes.push_back (box);
         line2.push_back (numbers);
         line3.push_back (extra);
+        monoLines.push_back (mono);
+    }
+
+    // Target labels (the change needed), halfway along the dotted line.
+    const size_t firstTarget = boxes.size();
+    std::vector<size_t> targetTrack;
+    const auto targetFont = Theme::font (11.5f * s, true);
+
+    for (size_t i = 0; i < snap.tracks.size(); ++i)
+    {
+        const auto& t = snap.tracks[i];
+
+        if (! t.hasTarget)
+            continue;
+
+        const auto mid = toScreen ((t.position + t.targetPosition) * 0.5f);
+        LabelBox box;
+        box.w = juce::GlyphArrangement::getStringWidth (targetFont, t.targetText) + 12.0f * s;
+        box.h = 18.0f * s;
+        box.x = juce::jlimit (0.0f, juce::jmax (0.0f, W - box.w), mid.x - box.w * 0.5f);
+        box.y = mid.y - box.h * 0.5f;
+        box.priority = 450000 + (t.highlighted ? 100000 : 0);
+
+        if (! mid.visible)
+            box.w = 0;
+
+        boxes.push_back (box);
+        targetTrack.push_back (i);
+    }
+
+    // Crowding notes, in front of each orange glow.
+    const size_t firstCrowd = boxes.size();
+
+    for (const auto& c : snap.crowds)
+    {
+        const auto at = toScreen ({ c.x, 0.0f, c.z + c.halfDepth });
+        LabelBox box;
+        box.w = juce::GlyphArrangement::getStringWidth (targetFont, c.text) + 12.0f * s;
+        box.h = 18.0f * s;
+        box.x = juce::jlimit (0.0f, juce::jmax (0.0f, W - box.w), at.x - box.w * 0.5f);
+        box.y = at.y + 2.0f * s;
+        box.priority = 420000;
+
+        if (! at.visible)
+            box.w = 0;
+
+        boxes.push_back (box);
     }
 
     placeLabels (boxes, W, H, 140.0f * s);
@@ -554,6 +714,87 @@ void StageRenderer::drawLabels (juce::OpenGLContext& context, const StageSnapsho
 
         if (line3[i].isNotEmpty())
             g.drawText (line3[i], text.removeFromTop (numberFont.getHeight()), juce::Justification::centredLeft, true);
+
+        if (monoLines[i].isNotEmpty())
+        {
+            g.setColour ((t.monoSeverity > 1 ? style.monoBad : (t.monoSeverity > 0 ? style.monoWarn : style.labelDim)).withAlpha (alpha));
+            g.drawText (monoLines[i], text.removeFromTop (numberFont.getHeight()), juce::Justification::centredLeft, true);
+        }
+    }
+
+    // Target labels.
+    g.setFont (targetFont);
+
+    for (size_t k = 0; k < targetTrack.size(); ++k)
+    {
+        const auto& box = boxes[firstTarget + k];
+
+        if (! box.shown)
+            continue;
+
+        const auto& t = snap.tracks[targetTrack[k]];
+        const juce::Rectangle<float> r (box.x, box.placedY, box.w, box.h);
+        const auto colour = t.targetOk ? style.targetOk : style.targetAway;
+        g.setColour (style.labelBack.withMultipliedAlpha (t.dimmed ? 0.5f : 1.0f));
+        g.fillRoundedRectangle (r, 4.0f * s);
+        g.setColour (colour.withAlpha (t.dimmed ? 0.5f : 1.0f));
+        g.drawRoundedRectangle (r.reduced (0.5f), 4.0f * s, juce::jmax (1.0f, 0.9f * s));
+        g.drawText (t.targetText, r, juce::Justification::centred, false);
+    }
+
+    // Crowding notes.
+    for (size_t k = 0; k < snap.crowds.size(); ++k)
+    {
+        const auto& box = boxes[firstCrowd + k];
+
+        if (! box.shown)
+            continue;
+
+        const juce::Rectangle<float> r (box.x, box.placedY, box.w, box.h);
+        g.setColour (style.labelBack);
+        g.fillRoundedRectangle (r, 4.0f * s);
+        g.setColour (style.crowd);
+        g.drawText (snap.crowds[k].text, r, juce::Justification::centred, false);
+    }
+
+    // Tool tags.
+    g.setFont (tagFont);
+
+    for (const auto& tag : tags)
+    {
+        g.setColour (style.tagBack);
+        g.fillRoundedRectangle (tag.bounds, tag.bounds.getHeight() * 0.5f);
+        g.setColour (tag.colour);
+        g.drawRoundedRectangle (tag.bounds.reduced (0.5f), tag.bounds.getHeight() * 0.5f, juce::jmax (1.0f, 0.9f * s));
+        g.drawText (tag.text, tag.bounds, juce::Justification::centred, false);
+    }
+
+    // Left / right weight: "L 46%  [====|======]  R 54%".
+    if (! weightArea.isEmpty())
+    {
+        const float left = snap.leftWeight;
+        const auto font = Theme::font (11.0f * s, true);
+        auto r = weightArea;
+        g.setColour (style.tagBack);
+        g.fillRoundedRectangle (r, 5.0f * s);
+        r = r.reduced (7.0f * s, 4.0f * s);
+        g.setFont (font);
+        const auto leftText = "L " + juce::String (juce::roundToInt (left * 100.0f)) + "%";
+        const auto rightText = "R " + juce::String (100 - juce::roundToInt (left * 100.0f)) + "%";
+        const float textW = juce::GlyphArrangement::getStringWidth (font, "R 100%") + 4.0f * s;
+        g.setColour (style.weightLeft);
+        g.drawText (leftText, r.removeFromLeft (textW), juce::Justification::centredLeft, false);
+        g.setColour (style.weightRight);
+        g.drawText (rightText, r.removeFromRight (textW), juce::Justification::centredRight, false);
+
+        auto bar = r.withSizeKeepingCentre (r.getWidth(), 6.0f * s);
+        const float split = bar.getX() + bar.getWidth() * left;
+        g.setColour (style.weightLeft.withAlpha (0.85f));
+        g.fillRect (bar.withRight (split));
+        g.setColour (style.weightRight.withAlpha (0.85f));
+        g.fillRect (bar.withLeft (split));
+        g.setColour (style.labelText);
+        g.fillRect (juce::Rectangle<float> (bar.getCentreX() - 0.75f * s, bar.getY() - 3.0f * s, 1.5f * s, bar.getHeight() + 6.0f * s));
     }
 
     // Overlay buttons.
@@ -572,8 +813,12 @@ void StageRenderer::drawLabels (juce::OpenGLContext& context, const StageSnapsho
     if (snap.banner.isNotEmpty())
     {
         const auto font = Theme::font (13.0f * s, true);
-        const float w = juce::jmin (W - 20.0f * s, juce::GlyphArrangement::getStringWidth (font, snap.banner) + 24.0f * s);
-        const juce::Rectangle<float> r ((W - w) * 0.5f, H - 34.0f * s, w, 24.0f * s);
+        // Beside the left / right weight, if that's shown.
+        const float left = weightArea.isEmpty() ? 10.0f * s : weightArea.getRight() + 8.0f * s;
+        const float room = W - 10.0f * s - left;
+        const float w = juce::jmin (room, juce::GlyphArrangement::getStringWidth (font, snap.banner) + 24.0f * s);
+        const float x = juce::jlimit (left, juce::jmax (left, W - 10.0f * s - w), (W - w) * 0.5f);
+        const juce::Rectangle<float> r (x, H - 34.0f * s, w, 24.0f * s);
         g.setColour (style.labelBack);
         g.fillRoundedRectangle (r, 6.0f * s);
         g.setColour (style.banner);

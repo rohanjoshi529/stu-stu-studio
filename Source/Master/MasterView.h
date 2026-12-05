@@ -5,6 +5,8 @@
 #include "MixAnalysis.h"
 #include "MasterStrip.h"
 #include "TrackList.h"
+#include "ToolsBar.h"
+#include "MixTools.h"
 #include "Stage/StageView.h"
 
 namespace stu
@@ -26,11 +28,17 @@ namespace stu
         void paint (juce::Graphics&) override;
         void resized() override;
         void setCoveredByOverlay (bool covered) override   { stage.setPaused (covered); }
+        bool handleShortcut (tools::Shortcut) override;
 
         static constexpr int autoCollapseWidth = 900;
 
         // For tests / screenshots.
         stage::StageView& getStage() noexcept   { return stage; }
+        ToolsBar& getToolsBar() noexcept        { return toolsBar; }
+        void setTargetForTesting (const stage::TrackId& id, tools::Target t)   { mixTools.targets[id] = t; saveTools(); }
+        void saveSnapshotForTesting (const juce::String& name)                 { saveSnapshot (name); }
+        void applyTarget (const stage::TrackId&);
+        void applyAllTargets();
 
     private:
         struct PanelToggle;
@@ -43,11 +51,30 @@ namespace stu
         void toggleHighlight (const stage::TrackId&);
         bool isSidePanelOpen() const;
 
+        // Mixing tools
+        void saveTools();
+        void updateHold (std::uint64_t now);
+        void processPendingApplies (std::uint64_t now);
+        void setTargetFromCurrent (const stage::TrackId&);
+        void showTrackMenu (const stage::TrackId*, juce::Component* near);
+        void showHoldMenu();
+        void showSnapshotMenu();
+        void showTargetsMenu();
+        void askForSnapshotName();
+        void saveSnapshot (const juce::String& name);
+        void toggleHold();
+        void toggleMono();
+        void chooseCamera (stage::CameraPreset);
+        const link::LinkedTrack* findTrack (const stage::TrackId&, bool shown) const;
+        juce::String trackName (const stage::TrackId&) const;
+        void updateToolsBar();
+
         StuProcessor& processor;
         stage::StageView stage;
         stage::StageModel model;
         TrackList trackList;
         MasterStrip strip;
+        ToolsBar toolsBar;
         std::unique_ptr<PanelToggle> panelToggle;
 
         StageState stageState;
@@ -56,6 +83,19 @@ namespace stu
         stage::TrackId highlighted {};
 
         std::vector<link::LinkedTrack> tracks;
+        std::vector<link::LinkedTrack> shownTracks;   // `tracks` with Hold's averages (when Hold is on)
+
+        tools::MixToolsState mixTools;
+        std::map<stage::TrackId, tools::HoldAverager> holds;
+        std::uint64_t holdResetMs = 0;
+
+        struct PendingApply
+        {
+            int nudgesLeft = tools::maxPanNudges;
+            std::uint64_t nextCheckMs = 0;
+            std::uint64_t appliedMs = 0;
+        };
+        std::map<stage::TrackId, PendingApply> pendingApplies;
         std::vector<mix::TrackContribution> contributions;
         mix::Coverage coverage;
         float smoothedUnaccounted = 0.0f;

@@ -6,6 +6,7 @@
 #include "Link/LinkReader.h"
 #include "Master/MixAnalysis.h"
 #include "Master/Stage/StageModel.h"
+#include "Master/MixToolsState.h"
 
 namespace stu
 {
@@ -118,6 +119,10 @@ namespace stu
         StageState getStageState() const;
         void setStageState (const StageState&);
 
+        //== Master mode: mixing tools (targets, hold, snapshots, mono fold) ===========
+        tools::MixToolsState getMixTools() const;
+        void setMixTools (const tools::MixToolsState&);   // message thread
+
         //== Track name and colour ==================================================
         void updateTrackProperties (const TrackProperties&) override;   // from the DAW
         TrackIdentity getTrackIdentity() const;
@@ -161,6 +166,7 @@ namespace stu
         void stateChanged();
         mutable juce::CriticalSection stageLock;   // never taken on the audio thread
         StageState stageState;
+        tools::MixToolsState mixTools;       // guarded by stageLock
         link::TrackLink trackLink { link::LinkHub::get() };
         link::LinkReader linkReader { link::LinkHub::get() };
         juce::Uuid trackId;                 // guarded by identityLock

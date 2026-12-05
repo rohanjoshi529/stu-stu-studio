@@ -83,8 +83,9 @@ track is mono in / stereo out) → Volume & Pan (Track mode only) → measure.
   per channel; Tracks show "Master (same DAW)" / "Master (shared mem)" / "No Master".
 - Flags in `TrackData::flags`: clipped, bypassed, no audio, simulated (StuSim), **bus**.
   The layout is unchanged since v1 (new flags use spare bits).
-- Master mode's window (`Source/Master/MasterView.*`): the 3D stage in the middle, the side
-  panel (track list, `TrackList.*`) on the right, the Master panel (`MasterStrip.*`) at the bottom.
+- Master mode's window (`Source/Master/MasterView.*`): the tools row (`ToolsBar.*`) and the 3D stage
+  in the middle, the side panel (track list, `TrackList.*`) on the right, the Master panel
+  (`MasterStrip.*`) at the bottom.
 
 ## Master mode: full-mix measurements, targets, coverage
 - Master mode measures the mix with the same `LevelAnalyzer`, with `setFullMixAnalysis (true)`
@@ -130,6 +131,10 @@ track is mono in / stereo out) → Volume & Pan (Track mode only) → measure.
 - `Tests/StageTests.cpp`: pan/loudness/level mapping, depth lines, camera projection and glides,
   picking, label non-overlap, model positions (relative/absolute), buses/stale/hidden/highlight,
   2 s clip ring, 3 s trails, forgetting tracks.
+- `Tests/MixToolsTests.cpp`: target change/label/tolerance, apply plan + range limits, pan nudge
+  convergence, hold averages (energy, weighted pan, windows, reset), crowding, L/R weight, mono
+  loss (centred / wide / phase), shortcuts (plain keys only), saved state round trip + junk,
+  snapshot names, and how the stage shows targets / mono / ghosts / crowds.
 - Add a test for every new measurement or link feature.
 
 ## The 3D mapping
@@ -163,6 +168,9 @@ track is mono in / stereo out) → Volume & Pan (Track mode only) → measure.
 - Renders at physical pixels (`getRenderingScale()`); text and line widths scale with the UI scale.
 - **Nothing may overlap the stage component** (an OpenGL view can't be covered on Windows):
   panels sit around it; the About box pauses/hides it (`ModeView::setCoveredByOverlay`).
+- Switching modes deletes the old body while it is still in the window (`body.reset()` first), so
+  its OpenGL context shuts down while it can reach the window's peer (Linux kept a dangling
+  repaint listener otherwise).
 - **No OpenGL 3.2** (or shader failure, or no context within 5 s while showing): the stage
   detaches OpenGL and paints a message; everything else keeps working. On Windows JUCE falls back
   to a legacy context and the version check catches it. `StageView::simulateMissingOpenGL` is a
@@ -175,6 +183,43 @@ track is mono in / stereo out) → Volume & Pan (Track mode only) → measure.
   `stageSidePanel`, `stageHiddenTracks` (comma-separated hex track IDs).
 - Screenshots in the cloud: Mesa llvmpipe under `xvfb-run` with `openbox` running (JUCE needs a
   window manager's atoms for `addToDesktop`); capture with `StageView::requestCapture`.
+
+## Master mode: mixing tools (`Source/Master/MixTools.h`, `MixToolsState.h`, `ToolsBar.*`)
+- Pure logic in `MixTools.h` (no JUCE, unit-tested); saved state in `MixToolsState.h` (juce_core):
+  one `<MixTools>` child element in the plug-in state (attributes `targetToleranceDb`,
+  `targetTolerancePan`, `holdOn`, `holdWindow` (5s/30s/sinceReset), `monoFold`, `snapshotOverlay`;
+  children `<Target id lufs pan>` and `<Snapshot name><Track id name colour lufs pan width level>`).
+- The tools row (`ToolsBar`) sits above the stage (never on it): Hold + window menu, Snapshots
+  menu, Mono fold, Targets menu (tolerances), Apply all, status text; it turns into a name box
+  for snapshots (Enter / Esc). Pop-up menus are separate windows (fine over OpenGL).
+- **Targets**: absolute short-term LUFS + pan per track ID. Set from the right-click menu (stage
+  sphere or list row) or T (hovered, else highlighted track) -> switches to Top view; drag the
+  ghost (ray onto the plane at the ghost's height; pan in whole points, level in 0.1 dB). Line
+  label e.g. "+2.5 dB, pan R15 → R30"; green within tolerance (default ±0.5 dB / ±3 pan; choices
+  0.25/0.5/1/2 dB and 1/3/5/10). **Apply** sends Volume += delta (exact) and Pan += pan difference
+  through the link command mailbox (only the Track's own parameters — never the DAW's faders);
+  after 1 s it re-checks the measured pan and nudges up to 3 times; "applying…" for 3.5 s
+  (short-term loudness lags 3 s). Out of the -60..+12 dB range -> clamped + status message.
+  Applying restarts that track's Hold averages.
+- **Hold** (MasterView, message thread): per track `HoldAverager` fed at 30 Hz; loudness/level as
+  energy averages, pan/width loudness-weighted; windows 5 s / 30 s (running sums) / since reset.
+  When on, the stage (and target lines) use the averages; tag "HOLD 5 s".
+- **Snapshots**: per track ID: name, colour, LUFS, pan, width, level (what is shown, so held
+  values if Hold is on). Up to 20, names ≤ 40 chars, made unique. Overlay = thin rings (relative
+  mode: relative to the snapshot's own loudest track) + dotted line to the live sphere.
+- **Pan crowding**: ≥3 non-bus, active tracks within 10 dB of the loudest and within 10 pan points
+  -> orange floor glow + "4 loud tracks around C" (centre rounded to 5 points). **L/R weight**:
+  each track's energy split by constant-power pan; shown bottom-left of the stage.
+- **Mono fold**: loss = 10·log10((1 + 2ρ√(LR)/(L+R)) / 2) from per-channel RMS energy and
+  correlation ρ (mono = (L+R)/2 on both speakers): centred mono 0 dB, wide uncorrelated or
+  hard-panned -3 dB. Orange > 3.5 dB, red > 6 dB or ρ < -0.2 (phase). With Mono fold on, the
+  depth value drops by the loss (reference stays the stereo one) + ring + label line.
+- **Shortcuts** (`StuEditor::keyPressed` -> `tools::shortcutFor` -> `ModeView::handleShortcut`):
+  1/2/3 cameras, T, H, S, M (Master), F fit to screen (both modes). Only plain keys: any
+  Ctrl/Alt/Cmd/Shift or other key returns false, and JUCE then forwards it to the host window
+  (Windows: `forwardMessageToParent`). The editor, the mode views and the stage want keyboard
+  focus, so a click gives the plug-in the keyboard; nothing grabs it by itself.
+- StuSim's "Synth Arp" has correlation -0.55 (a phase problem to see in Mono fold).
 
 ## Window resizing requirements (very important)
 - Both modes resize by dragging the bottom-right corner, using the host's VST3 resize

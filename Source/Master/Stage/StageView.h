@@ -33,6 +33,16 @@ namespace stu::stage
         std::function<void (CameraPreset)> onCameraPresetChosen;
         std::function<void()> onTrailsToggled, onDepthModeToggled, onFpsToggled;
         std::function<void (const TrackId*)> onTrackClicked;   // nullptr = clicked empty space
+        /** Right-click: on a sphere (or its target ghost), or on empty space (nullptr). */
+        std::function<void (const TrackId*)> onTrackMenu;
+        /** A target ghost is being dragged to a new place (absolute LUFS + pan). */
+        std::function<void (const TrackId&, tools::Target)> onTargetDragged;
+
+        /** Testing: where a track's target ghost is on screen. */
+        bool getTargetScreenPosition (const TrackId&, juce::Point<float>&) const;
+
+        /** The track under the mouse (for the T shortcut). */
+        bool getHoveredTrack (TrackId&) const;
 
         bool hasOpenGLProblem() const noexcept           { return failed.load(); }
         juce::String getOpenGLProblem() const;
@@ -70,6 +80,8 @@ namespace stu::stage
         void layOutButtons();
         int buttonAt (juce::Point<float>) const;
         const StageTrack* pickTrack (juce::Point<float>) const;
+        const StageTrack* pickTarget (juce::Point<float>) const;
+        void dragTargetTo (juce::Point<float>);
         float aspect() const noexcept   { return (float) juce::jmax (1, getWidth()) / (float) juce::jmax (1, getHeight()); }
 
         StageStyle style;
@@ -100,6 +112,10 @@ namespace stu::stage
         juce::Point<float> lastDrag;
         bool dragged = false;
         int pressedButton = 0, hoverButton = 0;
+        bool draggingTarget = false;
+        TrackId dragTargetId {};
+        bool hasHovered = false;
+        TrackId hovered {};
         double showingSinceMs = 0;
 
         std::atomic<bool> failed { false }, contextReady { false };

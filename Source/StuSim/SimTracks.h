@@ -15,6 +15,7 @@ namespace stu::sim
         float baseWidth;     // 0..1
         float crestDb;       // peak above loudness
         float punch;         // 0 = steady (pads), 1 = very jumpy (drums)
+        bool phaseTrouble = false;   // left and right partly out of phase (shows up in Mono fold)
     };
 
     /** The 24 tracks StuSim pretends to be. */

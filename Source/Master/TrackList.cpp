@@ -52,6 +52,13 @@ struct TrackList::Rows final : public juce::Component
         Column c;
         const int row = rowAt (e.y);
 
+        if (e.mods.isPopupMenu())
+        {
+            if (row < (int) owner.tracks.size() && owner.onRowMenu)
+                owner.onRowMenu (stage::toTrackId (owner.tracks[(size_t) row].data.id));
+            return;
+        }
+
         if (! owner.columnAt (e.x, c) || row >= (int) owner.tracks.size() || (c != Column::volume && c != Column::panSetting))
             return;
 
@@ -80,7 +87,7 @@ struct TrackList::Rows final : public juce::Component
         const bool wasDrag = dragRow >= 0;
         dragRow = -1;
 
-        if (wasDrag || ! e.mouseWasClicked() || e.getNumberOfClicks() > 1)
+        if (wasDrag || ! e.mouseWasClicked() || e.getNumberOfClicks() > 1 || e.mods.isPopupMenu())
             return;
 
         Column c;

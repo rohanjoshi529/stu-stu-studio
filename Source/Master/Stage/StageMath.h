@@ -147,6 +147,19 @@ namespace stu::stage
         return lerp (-g.halfDepth, g.halfDepth, depthFraction (value, r));
     }
 
+    /** z -> loudness (the inverse of loudnessToZ, clamped to the stage). */
+    inline float zToLoudness (float z, DepthRange r, const StageGeometry& g) noexcept
+    {
+        const float f = std::clamp ((z + g.halfDepth) / (2.0f * g.halfDepth), 0.0f, 1.0f);
+        return r.backDb + f * (r.frontDb - r.backDb);
+    }
+
+    /** x -> pan -1..+1 (the inverse of panToX). */
+    inline float xToPan (float x, const StageGeometry& g) noexcept
+    {
+        return std::clamp (x / g.halfWidth, -1.0f, 1.0f);
+    }
+
     /** Level in dBFS -> height of the level column. */
     inline float levelToHeight (float db, const StageGeometry& g) noexcept
     {
@@ -360,6 +373,21 @@ namespace stu::stage
 
         const float t = -b - std::sqrt (h);
         return t > 0.0f ? t : -1.0f;
+    }
+
+    /** Where the ray meets the horizontal plane at `height`; false if it doesn't (looking away). */
+    inline bool rayPlaneY (const Ray& r, float height, Vec3& hit) noexcept
+    {
+        if (std::abs (r.direction.y) < 1.0e-5f)
+            return false;
+
+        const float t = (height - r.origin.y) / r.direction.y;
+
+        if (t <= 0.0f)
+            return false;
+
+        hit = r.origin + r.direction * t;
+        return true;
     }
 
     //==============================================================================

@@ -75,6 +75,7 @@ target_sources(StuStuStudio PRIVATE
     Source/Shared/Link/LinkReader.cpp
     Source/Master/MasterView.cpp
     Source/Master/MasterStrip.cpp
+    Source/Master/ToolsBar.cpp
     Source/Master/TrackList.cpp
     Source/Master/Stage/StageModel.cpp
     Source/Master/Stage/StageRenderer.cpp
@@ -116,6 +117,7 @@ if(STU_BUILD_TESTS)
         Tests/LinkTests.cpp
         Tests/MixMeasurementTests.cpp
         Tests/StageTests.cpp
+        Tests/MixToolsTests.cpp
         Source/Master/Stage/StageModel.cpp
         Source/Shared/Meters/LevelAnalyzer.cpp
         Source/Shared/Link/SharedMemory.cpp

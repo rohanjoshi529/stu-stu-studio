@@ -22,6 +22,7 @@ namespace stu
 
         void paint (juce::Graphics&) override;
         void resized() override;
+        bool keyPressed (const juce::KeyPress&) override;
 
     private:
         void changeListenerCallback (juce::ChangeBroadcaster*) override;

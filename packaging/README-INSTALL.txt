@@ -135,6 +135,51 @@ The plug-in is 64-bit VST3 for Windows. Nothing else needs installing.
     forgot one. This is an estimate (shared sounds, phase effects and
     effects on the master bus can shift it).
 
+  MIXING TOOLS (the row above the 3D view)
+  ------------------------------------------
+  TARGETS - where you want a track to sit:
+    - Right-click a sphere (or a row in the track list) > "Set target", or
+      point at a sphere / click it and press T. The view switches to Top.
+    - Drag the see-through "ghost" to where you want the track: left/right
+      = pan, front/back = level. A dotted line joins the track to its ghost,
+      labelled with the exact change, e.g. "+2.5 dB, pan R15 -> R30".
+    - It turns GREEN when the track is within tolerance (start: +/-0.5 dB and
+      +/-3 pan). Change the tolerance in Targets > Level / Pan tolerance.
+    - "Apply" (right-click menu) sends the change to THAT track's
+      Stu-Stu-Studio Volume and Pan. "Apply all" does every track with a
+      target. The level is set in one step; for pan it looks again after a
+      second and corrects it (up to 3 times). Loudness needs about 3 seconds
+      to catch up, so the line says "applying..." meanwhile.
+    - It never touches your DAW's own faders. In Waveform you can also just
+      move your track's fader / pan until the line turns green.
+    - If a change needs more than the plug-in's Volume range (-60..+12 dB)
+      it tells you.
+    - Targets are saved with your project.
+  HOLD (H) - averages each track's level and pan over the last 5 s, the last
+    30 s, or since you reset it (choose with the button next to Hold), so the
+    picture stands still long enough to decide. "HOLD 5 s" shows in the view.
+  SNAPSHOTS (S) - type a name ("Verse", "Chorus", "Before vocal fix") and
+    press Enter to save where every track is. In the Snapshots menu, tick
+    one to show it as thin ghost outlines over the live view, joined to
+    where each track is now. Rename, update or delete them there too
+    (up to 20, saved with your project).
+  PAN CROWDING - when 3 or more loud tracks (within 10 dB of the loudest)
+    sit within about 10 pan points of each other, an orange glow marks the
+    spot, e.g. "4 loud tracks around C". Bottom left: how the tracks'
+    loudness splits between left and right, e.g. "L 46%  R 54%".
+  MONO FOLD (M) - each sphere moves back by what it loses when the mix is
+    played in mono, and its label says e.g. "-3.1 dB in mono". About 3 dB is
+    normal for wide or hard-panned sounds; orange = more than 3.5 dB, red =
+    more than 6 dB or a phase problem (left and right cancel each other).
+
+  KEYBOARD SHORTCUTS (Master window)
+    1 / 2 / 3  Front / Top / Free 3D view     T  set a target
+    H          Hold on / off                   S  save a snapshot
+    M          Mono fold on / off              F  fit the window to the screen
+  They only work after you click inside the plug-in window. All other keys
+  (Space, Ctrl+S, ...) and these letters with Ctrl / Alt / Shift go to your
+  DAW as usual. F also works in Track mode.
+
   Window size:
   * Drag the bottom-right corner to resize.
   * Or click "Size" for 50% ... 300%, or "Fit to screen".
@@ -151,4 +196,6 @@ The plug-in is 64-bit VST3 for Windows. Nothing else needs installing.
   2. Double-click Standalone\Stu-Stu-Studio.exe, set Mode to Master.
      The 24 tracks appear, marked "Shared" (they come from another program).
   3. Drag a Volume or Pan value in the Master: StuSim's track follows.
+     Targets and "Apply" work with StuSim too. Its "Synth Arp" track is
+     partly out of phase on purpose: turn on Mono fold (M) to see it.
   StuSim also works next to a DAW: put a Master on channel 1 in your DAW.

@@ -53,6 +53,7 @@ namespace stu::stage
 
     private:
         void addQuad (Vec3 centre, float halfW, float halfH, juce::Colour, float alpha, Kind, Axis, float param = 0.0f);
+        void addDots (Vec3 from, Vec3 to, juce::Colour, float alpha, float size, float spacing);
         void buildScene (const StageSnapshot&, const FrameInfo&);
         void drawLabels (juce::OpenGLContext&, const StageSnapshot&, const FrameInfo&);
 

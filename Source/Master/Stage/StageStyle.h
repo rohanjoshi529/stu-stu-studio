@@ -44,6 +44,23 @@ namespace stu::stage
         float trailDotSize        = 0.07f;
         float trailAlpha          = 0.55f;
 
+        // Mixing tools
+        juce::Colour targetOk      { 0xff3ddc84 };  // within tolerance
+        juce::Colour targetAway    { 0xffffc857 };  // still needs a change
+        float targetGhostAlpha     = 0.45f;
+        float targetDotSize        = 0.05f;
+        float targetDotSpacing     = 0.11f;
+        float snapshotGhostAlpha   = 0.6f;
+        float snapshotRingPx       = 1.4f;
+        juce::Colour crowd         { 0xffff8a3d };  // pan crowding glow on the floor
+        float crowdAlpha           = 0.30f;
+        juce::Colour monoWarn      { 0xffffa53d };  // loses more than ~3.5 dB in mono
+        juce::Colour monoBad       { 0xffff3b4e };  // loses more than 6 dB, or a phase problem
+        juce::Colour tagBack       { 0xe0171c26 };
+        juce::Colour holdTag       { 0xff7fe3ee };
+        juce::Colour weightLeft    { 0xff5aa9ff };
+        juce::Colour weightRight   { 0xffff7a9c };
+
         // Labels (px)
         juce::Colour labelText    { 0xffe8ecf4 };
         juce::Colour labelDim     { 0xff9aa4b8 };

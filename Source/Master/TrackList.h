@@ -25,6 +25,7 @@ namespace stu
 
         std::function<void (const stage::TrackId&)> onToggleHidden;   // eye icon clicked
         std::function<void (const stage::TrackId&)> onRowClicked;     // row clicked
+        std::function<void (const stage::TrackId&)> onRowMenu;        // row right-clicked (target menu)
 
         void paint (juce::Graphics&) override;
         void resized() override;

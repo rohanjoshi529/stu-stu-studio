@@ -14,6 +14,7 @@ namespace
 //==============================================================================
 TrackView::TrackView (StuProcessor& p) : processor (p)
 {
+    setWantsKeyboardFocus (true);   // clicks on the background give the window the keyboard (shortcuts)
     swatch.onClick = [this] { showColourMenu(); };
     addAndMakeVisible (swatch);
 

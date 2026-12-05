@@ -13,7 +13,7 @@ namespace
 StageView::StageView()
 {
     setOpaque (true);
-    setWantsKeyboardFocus (false);
+    setWantsKeyboardFocus (true);   // a click gives the plug-in window the keyboard (for the shortcuts)
     rig.jumpTo (presetCamera (preset, 1.5f));
 
     context.setOpenGLVersionRequired (juce::OpenGLContext::openGL3_2);
@@ -239,10 +239,116 @@ const StageTrack* StageView::pickTrack (juce::Point<float> p) const
     return best;
 }
 
+const StageTrack* StageView::pickTarget (juce::Point<float> p) const
+{
+    const juce::ScopedLock sl (lock);
+    const auto ray = rayThroughPixel (rig.current(), p.x, p.y, (float) getWidth(), (float) getHeight());
+    const StageTrack* best = nullptr;
+    float bestT = 1.0e9f;
+
+    for (const auto& t : shared.tracks)
+    {
+        if (! t.hasTarget)
+            continue;
+
+        const float hit = raySphere (ray, t.targetPosition, juce::jmax (t.targetRadius * t.stretch, 0.3f));
+
+        if (hit > 0.0f && hit < bestT)
+        {
+            bestT = hit;
+            best = &t;
+        }
+    }
+
+    return best;
+}
+
+bool StageView::getTargetScreenPosition (const TrackId& id, juce::Point<float>& p) const
+{
+    const juce::ScopedLock sl (lock);
+    const float w = (float) getWidth(), h = (float) getHeight();
+    const auto cam = rig.current();
+    const auto viewProj = cam.projection (w / juce::jmax (1.0f, h)) * cam.view();
+
+    for (const auto& t : shared.tracks)
+        if (t.hasTarget && t.id == id)
+        {
+            const auto s = project (t.targetPosition, viewProj, w, h);
+            p = { s.x, s.y };
+            return s.visible;
+        }
+
+    return false;
+}
+
+bool StageView::getHoveredTrack (TrackId& id) const
+{
+    if (! hasHovered || ! isMouseOver())
+        return false;
+
+    id = hovered;
+    return true;
+}
+
+void StageView::dragTargetTo (juce::Point<float> p)
+{
+    tools::Target target;
+    bool found = false;
+
+    {
+        const juce::ScopedLock sl (lock);
+        const auto ray = rayThroughPixel (rig.current(), p.x, p.y, (float) getWidth(), (float) getHeight());
+
+        for (auto& t : shared.tracks)
+        {
+            if (! t.hasTarget || t.id != dragTargetId)
+                continue;
+
+            Vec3 hit;
+
+            if (! rayPlaneY (ray, t.targetPosition.y, hit))
+                return;
+
+            const auto& g = shared.geometry;
+            const float pan = std::round (xToPan (hit.x, g) * 100.0f) / 100.0f;   // whole pan points
+            const float depth = zToLoudness (hit.z, shared.range, g);
+            const float lufs = shared.depthMode == DepthMode::relative ? depth + juce::jmax (-70.0f, shared.referenceLufs) : depth;
+
+            target.pan = pan;
+            target.lufs = std::round (lufs * 10.0f) / 10.0f;
+
+            // Move the ghost now (the next update from the Master agrees with this).
+            t.targetPosition.x = panToX (pan, g);
+            t.targetPosition.z = hit.z;
+            ++shared.serial;
+            found = true;
+        }
+    }
+
+    if (found && onTargetDragged)
+        onTargetDragged (dragTargetId, target);
+}
+
 //==============================================================================
 void StageView::mouseMove (const juce::MouseEvent& e)
 {
     const int b = buttonAt (e.position);
+
+    if (const auto* t = b == 0 ? pickTrack (e.position) : nullptr)
+    {
+        hasHovered = true;
+        hovered = t->id;
+    }
+    else
+    {
+        hasHovered = false;
+    }
+
+    if (b == 0 && pickTarget (e.position) != nullptr)
+    {
+        setMouseCursor (juce::MouseCursor::DraggingHandCursor);
+        return;
+    }
 
     if (b != hoverButton)
     {
@@ -255,6 +361,8 @@ void StageView::mouseMove (const juce::MouseEvent& e)
 
 void StageView::mouseExit (const juce::MouseEvent&)
 {
+    hasHovered = false;
+
     if (hoverButton != 0)
     {
         hoverButton = 0;
@@ -267,12 +375,45 @@ void StageView::mouseDown (const juce::MouseEvent& e)
     pressedButton = buttonAt (e.position);
     lastDrag = e.position;
     dragged = false;
+    draggingTarget = false;
+
+    if (pressedButton != 0 || failed.load())
+        return;
+
+    if (e.mods.isPopupMenu())
+    {
+        const auto* t = pickTarget (e.position);
+
+        if (t == nullptr)
+            t = pickTrack (e.position);
+
+        const TrackId id = t != nullptr ? t->id : TrackId {};
+
+        if (onTrackMenu)
+            onTrackMenu (t != nullptr ? &id : nullptr);
+
+        dragged = true;   // no click / orbit for this press
+        return;
+    }
+
+    if (const auto* t = pickTarget (e.position))
+    {
+        draggingTarget = true;
+        dragTargetId = t->id;
+    }
 }
 
 void StageView::mouseDrag (const juce::MouseEvent& e)
 {
-    if (pressedButton != 0 || failed.load())
+    if (pressedButton != 0 || failed.load() || e.mods.isPopupMenu())
         return;
+
+    if (draggingTarget)
+    {
+        dragged = true;
+        dragTargetTo (e.position);
+        return;
+    }
 
     if (! dragged && e.getDistanceFromDragStart() < 3)
         return;
@@ -299,7 +440,13 @@ void StageView::mouseDrag (const juce::MouseEvent& e)
 
 void StageView::mouseUp (const juce::MouseEvent& e)
 {
-    if (dragged || failed.load())
+    const bool wasDraggingTarget = draggingTarget;
+    draggingTarget = false;
+
+    if (dragged || failed.load() || e.mods.isPopupMenu())
+        return;
+
+    if (wasDraggingTarget)
         return;
 
     if (pressedButton != 0 && pressedButton == buttonAt (e.position))

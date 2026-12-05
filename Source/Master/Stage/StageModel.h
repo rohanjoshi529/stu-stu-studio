@@ -7,6 +7,7 @@
 #include <juce_core/juce_core.h>
 #include "StageMath.h"
 #include "Shared/Link/LinkReader.h"
+#include "Master/MixToolsState.h"
 
 namespace stu::stage
 {
@@ -27,6 +28,14 @@ namespace stu::stage
         std::set<TrackId> hidden;          // tracks the user switched off (eye icon)
         bool hasHighlight = false;         // a row clicked in the side panel
         TrackId highlighted {};
+
+        // Mixing tools
+        bool monoFold = false;                       // spheres move back by what they lose in mono
+        std::map<TrackId, tools::Target> targets;    // where the user wants tracks
+        tools::Tolerance tolerance;
+        std::set<TrackId> applying;                  // targets just applied (loudness still catching up)
+        const tools::Snapshot* overlay = nullptr;    // snapshot shown as ghost outlines (only used during update)
+        juce::String holdTag;                        // e.g. "HOLD 5 s" ("" = live values)
     };
 
     struct TrailPoint
@@ -61,6 +70,38 @@ namespace stu::stage
         float clipRing = 0.0f;          // 0..1 opacity of the red clip ring
 
         std::vector<TrailPoint> trail;  // oldest first (empty when trails are off)
+
+        // Mono fold (computed always; moves the sphere only when Mono fold is on)
+        bool monoValid = false;
+        float monoLossDb = 0.0f;
+        int monoSeverity = 0;           // 0 fine, 1 orange, 2 red
+        bool phaseProblem = false;
+
+        // Target
+        bool hasTarget = false;
+        Vec3 targetPosition;            // the ghost sphere
+        float targetRadius = 0.2f;
+        bool targetOk = false;
+        bool targetApplying = false;
+        juce::String targetText;        // e.g. "+2.5 dB, pan R15 → R30"
+    };
+
+    /** A track in the overlaid snapshot, drawn as a ghost outline. */
+    struct GhostTrack
+    {
+        TrackId id {};
+        std::uint32_t colourARGB = 0;
+        Vec3 position;
+        float radius = 0.2f, stretch = 1.0f;
+        bool hasCurrent = false;        // the track is on the stage now
+        Vec3 currentPosition;
+    };
+
+    /** Several loud tracks at nearly the same pan position. */
+    struct CrowdMark
+    {
+        float x = 0, z = 0, halfWidth = 0.5f, halfDepth = 0.5f;
+        juce::String text;              // e.g. "4 loud tracks around C"
     };
 
     struct StageSnapshot
@@ -73,6 +114,14 @@ namespace stu::stage
         bool trails = false;
         juce::String banner;            // e.g. the coverage warning, shown over the stage
         std::uint64_t serial = 0;       // goes up with every update
+
+        // Mixing tools
+        bool monoFold = false;
+        juce::String holdTag;
+        juce::String overlayName;       // the snapshot shown as ghosts
+        std::vector<GhostTrack> ghosts;
+        std::vector<CrowdMark> crowds;
+        float leftWeight = -1.0f;       // share of the tracks' loudness on the left, -1 = nothing playing
     };
 
     /** Turns the shared track table into stage positions. Message thread, ~30x per second.
@@ -89,6 +138,8 @@ namespace stu::stage
         const StageSnapshot& getSnapshot() const noexcept   { return snapshot; }
 
     private:
+        void updateTools (const StageSettings&);
+
         struct Memory
         {
             std::uint64_t lastClipMs = 0;

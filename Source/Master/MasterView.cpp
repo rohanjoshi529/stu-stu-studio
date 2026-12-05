@@ -41,10 +41,15 @@ MasterView::MasterView (StuProcessor& p)
     : processor (p), strip (p), panelToggle (std::make_unique<PanelToggle>())
 {
     tracks.reserve (2 * link::slotsPerChannel);
+    shownTracks.reserve (2 * link::slotsPerChannel);
     contributions.reserve (2 * link::slotsPerChannel);
     stageState = processor.getStageState();
+    mixTools = processor.getMixTools();
+    holdResetMs = link::nowMs();
+    setWantsKeyboardFocus (true);
 
     addAndMakeVisible (stage);
+    addAndMakeVisible (toolsBar);
     addAndMakeVisible (trackList);
     addAndMakeVisible (strip);
     addAndMakeVisible (*panelToggle);
@@ -72,8 +77,24 @@ MasterView::MasterView (StuProcessor& p)
             hasHighlight = false;
     };
 
+    // Mixing tools.
+    stage.onTrackMenu = [this] (const stage::TrackId* id) { showTrackMenu (id, nullptr); };
+    stage.onTargetDragged = [this] (const stage::TrackId& id, tools::Target t)
+    {
+        mixTools.targets[id] = t;
+        pendingApplies.erase (id);
+        saveTools();
+    };
+    toolsBar.onHoldToggled  = [this] { toggleHold(); };
+    toolsBar.onHoldMenu     = [this] { showHoldMenu(); };
+    toolsBar.onSnapshotMenu = [this] { showSnapshotMenu(); };
+    toolsBar.onMonoToggled  = [this] { toggleMono(); };
+    toolsBar.onTargetsMenu  = [this] { showTargetsMenu(); };
+    toolsBar.onApplyAll     = [this] { applyAllTargets(); };
+
     // Side panel.
     trackList.onRowClicked = [this] (const stage::TrackId& id) { toggleHighlight (id); };
+    trackList.onRowMenu = [this] (const stage::TrackId& id) { showTrackMenu (&id, &trackList); };
     trackList.onToggleHidden = [this] (const stage::TrackId& id)
     {
         if (stageState.hidden.count (id) > 0)
@@ -152,6 +173,8 @@ void MasterView::refresh()
     reader.collect (ch, now, tracks);
     const auto m = processor.getMeters().read();
     updateCoverage (m);
+    updateHold (now);
+    processPendingApplies (now);
 
     // Side panel.
     trackList.setTracks (tracks, now);
@@ -165,7 +188,27 @@ void MasterView::refresh()
     settings.hidden = stageState.hidden;
     settings.hasHighlight = hasHighlight;
     settings.highlighted = highlighted;
-    model.update (tracks, now, settings);
+    settings.monoFold = mixTools.monoFold;
+    settings.targets = mixTools.targets;
+    settings.tolerance = mixTools.tolerance;
+    settings.overlay = mixTools.findSnapshot (mixTools.overlay);
+
+    for (const auto& [id, p] : pendingApplies)
+        if (now - p.appliedMs < tools::applyingShownMs)
+            settings.applying.insert (id);
+
+    if (mixTools.holdOn)
+    {
+        settings.holdTag = "HOLD " + juce::String (tools::holdWindowName (mixTools.holdWindow));
+
+        if (mixTools.holdWindow == tools::HoldWindow::sinceReset)
+        {
+            const auto secs = (int) ((now - holdResetMs) / 1000);
+            settings.holdTag << "  " << secs / 60 << ":" << juce::String (secs % 60).paddedLeft ('0', 2);
+        }
+    }
+
+    model.update (shownTracks, now, settings);
 
     mix::Coverage shown = coverage;
     shown.unaccounted = smoothedUnaccounted;
@@ -177,6 +220,7 @@ void MasterView::refresh()
 
     // Master panel.
     strip.update (m, coverage, smoothedUnaccounted);
+    updateToolsBar();
 
     // Side panel footer: connection status.
     int sameProcess = 0, shared = 0, buses = 0;
@@ -255,6 +299,9 @@ void MasterView::resized()
     panelToggle->setBounds (area.removeFromRight (juce::jmax (10, ipx (14.0f))));
     panelToggle->repaint();
 
+    toolsBar.setUiScale (s);
+    toolsBar.setBounds (area.removeFromTop (ipx (30.0f)));
+
     stage.setUiScale (s);
     stage.setBounds (area);
 }
@@ -274,7 +321,7 @@ void MasterView::paint (juce::Graphics& g)
     g.setFont (Theme::font (px (12.0f), true));
     g.drawText ("TRACKS  (" + juce::String ((int) tracks.size()) + ")", title, juce::Justification::centredLeft, false);
     g.setFont (Theme::font (px (10.5f)));
-    g.drawText ("click a row to highlight", title, juce::Justification::centredRight, false);
+    g.drawText ("click: highlight   right-click: target", title, juce::Justification::centredRight, false);
 
     auto footer = footerArea;
     const int lineH = footer.getHeight() / juce::jmax (1, footerLines.size());
@@ -284,6 +331,636 @@ void MasterView::paint (juce::Graphics& g)
         g.setColour (i == 0 ? Colours::text : Colours::textDim);
         g.setFont (Theme::font ((float) lineH * 0.62f, i == 0));
         g.drawFittedText (footerLines[i], footer.removeFromTop (lineH), juce::Justification::centredLeft, 1, 0.75f);
+    }
+}
+}
+
+//==============================================================================
+// Mixing tools: targets, hold, snapshots, mono fold, shortcuts.
+//==============================================================================
+namespace stu
+{
+namespace
+{
+    bool isActive (const link::LinkedTrack& t)
+    {
+        return ! t.stale && (t.data.flags & (link::flagBypassed | link::flagNoAudio)) == 0;
+    }
+
+    juce::String nameOf (const link::LinkedTrack& t)
+    {
+        return t.data.name[0] != 0 ? juce::String::fromUTF8 (t.data.name, (int) strnlen (t.data.name, sizeof (t.data.name)))
+                                   : juce::String ("(unnamed)");
+    }
+}
+
+void MasterView::saveTools()
+{
+    processor.setMixTools (mixTools);
+    updateToolsBar();
+}
+
+void MasterView::updateToolsBar()
+{
+    ToolsBar::State st;
+    st.holdOn = mixTools.holdOn;
+    st.holdWindowText = tools::holdWindowName (mixTools.holdWindow);
+    st.monoOn = mixTools.monoFold;
+    st.snapshots = (int) mixTools.snapshots.size();
+    st.overlay = mixTools.overlay;
+
+    for (const auto& t : tracks)
+        st.targets += mixTools.targets.count (stage::toTrackId (t.data.id)) > 0 ? 1 : 0;
+
+    toolsBar.setState (st);
+}
+
+const link::LinkedTrack* MasterView::findTrack (const stage::TrackId& id, bool shown) const
+{
+    for (const auto& t : shown ? shownTracks : tracks)
+        if (std::memcmp (t.data.id, id.data(), id.size()) == 0)
+            return &t;
+
+    return nullptr;
+}
+
+juce::String MasterView::trackName (const stage::TrackId& id) const
+{
+    const auto* t = findTrack (id, false);
+    return t != nullptr ? nameOf (*t) : juce::String ("This track");
+}
+
+//==============================================================================
+// Hold: feed every track's averager, then show the averages instead of the live values.
+void MasterView::updateHold (std::uint64_t now)
+{
+    for (const auto& t : tracks)
+    {
+        tools::HoldSample sample;
+        sample.lufs = t.data.displayShortTermLufs;
+        sample.levelDb = std::max (t.data.displayRmsDb[0], t.data.displayRmsDb[1]);
+        sample.pan = t.data.displayPan;
+        sample.width = t.data.displayWidth;
+
+        if (isActive (t))
+            holds[stage::toTrackId (t.data.id)].add (now, sample);
+    }
+
+    // Forget tracks that have gone.
+    for (auto it = holds.begin(); it != holds.end();)
+        it = findTrack (it->first, false) == nullptr ? holds.erase (it) : std::next (it);
+
+    shownTracks = tracks;
+
+    if (! mixTools.holdOn)
+        return;
+
+    for (auto& t : shownTracks)
+    {
+        const auto it = holds.find (stage::toTrackId (t.data.id));
+
+        if (it == holds.end())
+            continue;
+
+        const auto avg = it->second.average (mixTools.holdWindow);
+        const float liveLevel = std::max (t.data.displayRmsDb[0], t.data.displayRmsDb[1]);
+
+        // Keep the left / right balance of the level (used by the mono check), at the held level.
+        if (liveLevel > tools::silentDb && avg.levelDb > tools::silentDb)
+        {
+            t.data.displayRmsDb[0] += avg.levelDb - liveLevel;
+            t.data.displayRmsDb[1] += avg.levelDb - liveLevel;
+        }
+        else
+        {
+            t.data.displayRmsDb[0] = t.data.displayRmsDb[1] = avg.levelDb;
+        }
+
+        t.data.displayShortTermLufs = avg.lufs;
+        t.data.displayPan = avg.pan;
+        t.data.displayWidth = avg.width;
+    }
+}
+
+void MasterView::toggleHold()
+{
+    mixTools.holdOn = ! mixTools.holdOn;
+
+    if (mixTools.holdOn && mixTools.holdWindow == tools::HoldWindow::sinceReset)
+    {
+        for (auto& [id, h] : holds)
+            h.resetSinceReset();
+
+        holdResetMs = link::nowMs();
+    }
+
+    saveTools();
+    toolsBar.showStatus (mixTools.holdOn ? "Hold on: averaging over " + juce::String (tools::holdWindowName (mixTools.holdWindow))
+                                         : juce::String ("Hold off: live values"));
+}
+
+void MasterView::showHoldMenu()
+{
+    juce::PopupMenu menu;
+    menu.setLookAndFeel (&getLookAndFeel());
+    menu.addSectionHeader ("Hold averages over");
+
+    for (int i = 0; i < 3; ++i)
+    {
+        const auto w = (tools::HoldWindow) i;
+        menu.addItem (juce::PopupMenu::Item (i == 0 ? "Last 5 seconds" : (i == 1 ? "Last 30 seconds" : "Since reset"))
+                          .setID (i + 1).setTicked (mixTools.holdWindow == w));
+    }
+
+    menu.addSeparator();
+    menu.addItem (juce::PopupMenu::Item ("Reset (start averaging again)").setID (10));
+    menu.addItem (juce::PopupMenu::Item (mixTools.holdOn ? "Turn Hold off   (H)" : "Turn Hold on   (H)").setID (11));
+
+    juce::Component::SafePointer<MasterView> safe (this);
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&toolsBar.getHoldMenuButton()), [safe] (int result)
+    {
+        if (safe == nullptr || result == 0)
+            return;
+
+        auto& v = *safe;
+
+        if (result >= 1 && result <= 3)
+        {
+            v.mixTools.holdWindow = (tools::HoldWindow) (result - 1);
+            v.mixTools.holdOn = true;
+        }
+
+        if (result == 10 || result == 3)
+        {
+            v.holds.clear();
+            v.holdResetMs = link::nowMs();
+            v.toolsBar.showStatus ("Hold: averaging again from now");
+        }
+
+        if (result == 11)
+        {
+            v.toggleHold();
+            return;
+        }
+
+        v.saveTools();
+    });
+}
+
+//==============================================================================
+// Mono fold
+void MasterView::toggleMono()
+{
+    mixTools.monoFold = ! mixTools.monoFold;
+    saveTools();
+    toolsBar.showStatus (mixTools.monoFold ? "Mono fold: spheres move back by what they lose in mono"
+                                           : juce::String ("Mono fold off"));
+}
+
+//==============================================================================
+// Targets
+void MasterView::setTargetFromCurrent (const stage::TrackId& id)
+{
+    const auto* t = findTrack (id, true);
+
+    if (t == nullptr)
+        return;
+
+    tools::Target target;
+    target.lufs = t->data.displayShortTermLufs > tools::silentDb ? std::round (t->data.displayShortTermLufs * 10.0f) / 10.0f : -20.0f;
+    target.pan = std::round (t->data.displayPan * 100.0f) / 100.0f;
+    mixTools.targets[id] = target;
+    pendingApplies.erase (id);
+    saveTools();
+
+    hasHighlight = true;
+    highlighted = id;
+
+    // Targets are set in the Top view (a flat pan-vs-level map).
+    if (stage.getCameraPreset() != stage::CameraPreset::top)
+        chooseCamera (stage::CameraPreset::top);
+
+    toolsBar.showStatus ("Drag the ghost of " + nameOf (*t) + " to where you want it");
+}
+
+void MasterView::applyTarget (const stage::TrackId& id)
+{
+    const auto target = mixTools.targets.find (id);
+    const auto* live = findTrack (id, false);
+    const auto* shown = findTrack (id, true);
+
+    if (target == mixTools.targets.end() || live == nullptr || shown == nullptr)
+        return;
+
+    if (live->stale)
+    {
+        toolsBar.showStatus (nameOf (*live) + " isn't updating, so its target can't be applied", true);
+        return;
+    }
+
+    const auto check = tools::checkTarget (shown->data.displayShortTermLufs, shown->data.displayPan,
+                                           target->second, mixTools.tolerance);
+
+    if (! check.valid)
+    {
+        toolsBar.showStatus (nameOf (*live) + " has no signal: play the song, then Apply", true);
+        return;
+    }
+
+    const auto plan = tools::planApply (live->data.volumeDb, live->data.panSetting, check);
+    link::LinkReader::sendCommand (*live, plan.volumeDb, plan.panSetting);
+
+    PendingApply p;
+    p.appliedMs = link::nowMs();
+    p.nextCheckMs = p.appliedMs + tools::nudgeDelayMs;
+    pendingApplies[id] = p;
+
+    // Old averages describe the old settings: start this track's Hold again.
+    holds.erase (id);
+
+    if (plan.outOfRange)
+        toolsBar.showStatus (nameOf (*live) + " needs " + format::volume (plan.wantedVolumeDb)
+                               + " dB but its Stu-Stu-Studio Volume stops at " + format::volume (plan.volumeDb) + " dB", true);
+    else
+        toolsBar.showStatus (nameOf (*live) + ": Volume " + format::volume (plan.volumeDb) + " dB, Pan "
+                               + format::pan (plan.panSetting));
+}
+
+void MasterView::applyAllTargets()
+{
+    int applied = 0;
+
+    for (const auto& [id, target] : mixTools.targets)
+    {
+        const auto* t = findTrack (id, false);
+
+        if (t == nullptr || t->stale)
+            continue;
+
+        applyTarget (id);
+        ++applied;
+    }
+
+    if (applied > 1)
+        toolsBar.showStatus ("Applied " + juce::String (applied) + " targets (Stu-Stu-Studio Volume / Pan only)");
+    else if (applied == 0)
+        toolsBar.showStatus ("No connected track has a target yet", true);
+}
+
+void MasterView::processPendingApplies (std::uint64_t now)
+{
+    for (auto it = pendingApplies.begin(); it != pendingApplies.end();)
+    {
+        auto& p = it->second;
+        const auto target = mixTools.targets.find (it->first);
+        const auto* t = findTrack (it->first, false);
+
+        if (target == mixTools.targets.end() || t == nullptr)
+        {
+            it = pendingApplies.erase (it);
+            continue;
+        }
+
+        // Pan: stereo tracks don't follow the knob one-for-one, so look again and nudge.
+        if (now >= p.nextCheckMs && p.nudgesLeft > 0)
+        {
+            const float off = std::abs (target->second.pan - t->data.displayPan) * 100.0f;
+
+            if (off > mixTools.tolerance.panPoints && ! t->stale)
+            {
+                link::LinkReader::sendCommand (*t, std::numeric_limits<float>::quiet_NaN(),
+                                               tools::nudgePan (t->data.panSetting, t->data.displayPan, target->second.pan));
+                --p.nudgesLeft;
+                p.nextCheckMs = now + tools::nudgeDelayMs;
+            }
+            else
+            {
+                p.nudgesLeft = 0;
+            }
+        }
+
+        const bool done = p.nudgesLeft == 0 && now - p.appliedMs >= tools::applyingShownMs;
+        it = done ? pendingApplies.erase (it) : std::next (it);
+    }
+}
+
+void MasterView::showTrackMenu (const stage::TrackId* idPtr, juce::Component* near)
+{
+    enum { setTarget = 1, applyOne, resetTarget, clearTarget, applyAll, clearAll };
+
+    const bool hasTrack = idPtr != nullptr && findTrack (*idPtr, false) != nullptr;
+    const stage::TrackId id = idPtr != nullptr ? *idPtr : stage::TrackId {};
+    const bool hasTarget = hasTrack && mixTools.targets.count (id) > 0;
+
+    juce::PopupMenu menu;
+    menu.setLookAndFeel (&getLookAndFeel());
+
+    if (hasTrack)
+    {
+        menu.addSectionHeader (trackName (id));
+
+        if (! hasTarget)
+        {
+            menu.addItem (setTarget, "Set target   (T)");
+        }
+        else
+        {
+            menu.addItem (applyOne, "Apply target");
+            menu.addItem (resetTarget, "Move target to where it is now");
+            menu.addItem (clearTarget, "Clear target");
+        }
+
+        menu.addSeparator();
+    }
+
+    menu.addItem (applyAll, "Apply all targets", ! mixTools.targets.empty());
+    menu.addItem (clearAll, "Clear all targets", ! mixTools.targets.empty());
+
+    auto options = juce::PopupMenu::Options();
+    options = near != nullptr ? options.withTargetComponent (near)
+                              : options.withTargetScreenArea (juce::Rectangle<int> (1, 1) + juce::Desktop::getMousePosition());
+
+    juce::Component::SafePointer<MasterView> safe (this);
+    menu.showMenuAsync (options, [safe, id] (int result)
+    {
+        if (safe == nullptr)
+            return;
+
+        auto& v = *safe;
+
+        switch (result)
+        {
+            case setTarget:
+            case resetTarget:  v.setTargetFromCurrent (id); break;
+            case applyOne:     v.applyTarget (id); break;
+            case clearTarget:  v.mixTools.targets.erase (id); v.pendingApplies.erase (id); v.saveTools(); break;
+            case applyAll:     v.applyAllTargets(); break;
+            case clearAll:     v.mixTools.targets.clear(); v.pendingApplies.clear(); v.saveTools(); break;
+            default: break;
+        }
+    });
+}
+
+void MasterView::showTargetsMenu()
+{
+    enum { setForHighlighted = 1, applyAll, clearAll, levelBase = 100, panBase = 200 };
+
+    juce::PopupMenu menu;
+    menu.setLookAndFeel (&getLookAndFeel());
+    menu.addItem (setForHighlighted, "Set target for the highlighted track   (T)", hasHighlight);
+    menu.addItem (applyAll, "Apply all targets", ! mixTools.targets.empty());
+    menu.addItem (clearAll, "Clear all targets", ! mixTools.targets.empty());
+    menu.addSeparator();
+
+    juce::PopupMenu level, pan;
+
+    for (size_t i = 0; i < tools::levelToleranceChoices.size(); ++i)
+        level.addItem (juce::PopupMenu::Item (juce::String::fromUTF8 ("\xc2\xb1") + juce::String (tools::levelToleranceChoices[i], 2).trimCharactersAtEnd ("0").trimCharactersAtEnd (".") + " dB")
+                           .setID (levelBase + (int) i)
+                           .setTicked (juce::approximatelyEqual (mixTools.tolerance.db, tools::levelToleranceChoices[i])));
+
+    for (size_t i = 0; i < tools::panToleranceChoices.size(); ++i)
+        pan.addItem (juce::PopupMenu::Item (juce::String::fromUTF8 ("\xc2\xb1") + juce::String (juce::roundToInt (tools::panToleranceChoices[i])))
+                         .setID (panBase + (int) i)
+                         .setTicked (juce::approximatelyEqual (mixTools.tolerance.panPoints, tools::panToleranceChoices[i])));
+
+    menu.addSubMenu ("Level tolerance (green within)", level);
+    menu.addSubMenu ("Pan tolerance (green within)", pan);
+    menu.addSeparator();
+    menu.addItem (juce::PopupMenu::Item ("Right-click a sphere (Top view) or a row in the list to set a target, "
+                                         "then drag its ghost. Apply changes only Stu-Stu-Studio's own Volume / Pan.")
+                      .setEnabled (false));
+
+    juce::Component::SafePointer<MasterView> safe (this);
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&toolsBar.getTargetsButton()), [safe] (int result)
+    {
+        if (safe == nullptr || result == 0)
+            return;
+
+        auto& v = *safe;
+
+        if (result == setForHighlighted && v.hasHighlight)  v.setTargetFromCurrent (v.highlighted);
+        if (result == applyAll)                             v.applyAllTargets();
+        if (result == clearAll)                             { v.mixTools.targets.clear(); v.pendingApplies.clear(); }
+
+        if (result >= levelBase && result < levelBase + (int) tools::levelToleranceChoices.size())
+            v.mixTools.tolerance.db = tools::levelToleranceChoices[(size_t) (result - levelBase)];
+
+        if (result >= panBase && result < panBase + (int) tools::panToleranceChoices.size())
+            v.mixTools.tolerance.panPoints = tools::panToleranceChoices[(size_t) (result - panBase)];
+
+        v.saveTools();
+    });
+}
+
+//==============================================================================
+// Snapshots
+void MasterView::askForSnapshotName()
+{
+    if ((int) mixTools.snapshots.size() >= tools::maxSnapshots)
+    {
+        toolsBar.showStatus ("You have " + juce::String (tools::maxSnapshots) + " snapshots: delete one first (Snapshots menu)", true);
+        return;
+    }
+
+    juce::Component::SafePointer<MasterView> safe (this);
+    toolsBar.askForName ("Snapshot name:", tools::uniqueSnapshotName (mixTools, {}), [safe] (const juce::String& name)
+    {
+        if (safe != nullptr)
+            safe->saveSnapshot (name);
+    });
+}
+
+void MasterView::saveSnapshot (const juce::String& wanted)
+{
+    if ((int) mixTools.snapshots.size() >= tools::maxSnapshots)
+        return;
+
+    tools::Snapshot snap;
+    snap.name = tools::uniqueSnapshotName (mixTools, wanted);
+
+    for (const auto& t : shownTracks)
+    {
+        if (! isActive (t))
+            continue;
+
+        tools::SnapshotTrack st;
+        st.id = stage::toTrackId (t.data.id);
+        st.name = nameOf (t);
+        st.colourARGB = t.data.colourARGB;
+        st.lufs = t.data.displayShortTermLufs;
+        st.pan = t.data.displayPan;
+        st.width = t.data.displayWidth;
+        st.levelDb = std::max (t.data.displayRmsDb[0], t.data.displayRmsDb[1]);
+        snap.tracks.push_back (st);
+    }
+
+    toolsBar.showStatus ("Saved snapshot \"" + snap.name + "\" (" + juce::String ((int) snap.tracks.size()) + " tracks)");
+    mixTools.snapshots.push_back (std::move (snap));
+    saveTools();
+}
+
+void MasterView::showSnapshotMenu()
+{
+    enum { saveNew = 1, hideGhosts = 2, showBase = 100, renameBase = 200, deleteBase = 300, overwriteBase = 400 };
+
+    juce::PopupMenu menu;
+    menu.setLookAndFeel (&getLookAndFeel());
+    menu.addItem (saveNew, "Save the current layout...   (S)", (int) mixTools.snapshots.size() < tools::maxSnapshots);
+    menu.addItem (hideGhosts, "Hide ghosts", mixTools.overlay.isNotEmpty());
+
+    if (! mixTools.snapshots.empty())
+    {
+        menu.addSectionHeader ("Show as ghost outlines");
+
+        for (int i = 0; i < (int) mixTools.snapshots.size(); ++i)
+        {
+            const auto& snap = mixTools.snapshots[(size_t) i];
+            menu.addItem (juce::PopupMenu::Item (snap.name).setID (showBase + i).setTicked (snap.name == mixTools.overlay));
+        }
+
+        menu.addSeparator();
+        juce::PopupMenu rename, remove, overwrite;
+
+        for (int i = 0; i < (int) mixTools.snapshots.size(); ++i)
+        {
+            rename.addItem (renameBase + i, mixTools.snapshots[(size_t) i].name);
+            overwrite.addItem (overwriteBase + i, mixTools.snapshots[(size_t) i].name);
+            remove.addItem (deleteBase + i, mixTools.snapshots[(size_t) i].name);
+        }
+
+        menu.addSubMenu ("Rename", rename);
+        menu.addSubMenu ("Update with the current layout", overwrite);
+        menu.addSubMenu ("Delete", remove);
+    }
+
+    juce::Component::SafePointer<MasterView> safe (this);
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&toolsBar.getSnapshotButton()), [safe] (int result)
+    {
+        if (safe == nullptr || result == 0)
+            return;
+
+        auto& v = *safe;
+        auto& list = v.mixTools.snapshots;
+        const auto indexFor = [&] (int base) { return result - base; };
+        const auto valid = [&] (int i) { return i >= 0 && i < (int) list.size(); };
+
+        if (result == saveNew)
+        {
+            v.askForSnapshotName();
+            return;
+        }
+
+        if (result == hideGhosts)
+            v.mixTools.overlay.clear();
+
+        if (result >= showBase && result < renameBase && valid (indexFor (showBase)))
+        {
+            const auto& name = list[(size_t) indexFor (showBase)].name;
+            v.mixTools.overlay = v.mixTools.overlay == name ? juce::String() : name;
+        }
+
+        if (result >= renameBase && result < deleteBase && valid (indexFor (renameBase)))
+        {
+            const auto oldName = list[(size_t) indexFor (renameBase)].name;
+            juce::Component::SafePointer<MasterView> inner (&v);
+            v.toolsBar.askForName ("Rename \"" + oldName + "\" to:", oldName, [inner, oldName] (const juce::String& wanted)
+            {
+                if (inner == nullptr)
+                    return;
+
+                auto& mt = inner->mixTools;
+                const auto trimmed = wanted.trim().substring (0, tools::maxSnapshotNameLength).trim();
+
+                if (trimmed.isEmpty() || trimmed == oldName)
+                    return;
+
+                const auto newName = tools::uniqueSnapshotName (mt, trimmed);
+
+                for (auto& snap : mt.snapshots)
+                    if (snap.name == oldName)
+                        snap.name = newName;
+
+                if (mt.overlay == oldName)
+                    mt.overlay = newName;
+
+                inner->saveTools();
+            });
+            return;
+        }
+
+        if (result >= deleteBase && result < overwriteBase && valid (indexFor (deleteBase)))
+        {
+            const auto name = list[(size_t) indexFor (deleteBase)].name;
+            list.erase (list.begin() + indexFor (deleteBase));
+
+            if (v.mixTools.overlay == name)
+                v.mixTools.overlay.clear();
+
+            v.toolsBar.showStatus ("Deleted snapshot \"" + name + "\"");
+        }
+
+        if (result >= overwriteBase && valid (indexFor (overwriteBase)))
+        {
+            const int index = indexFor (overwriteBase);
+            const auto name = list[(size_t) index].name;
+            list.erase (list.begin() + index);
+            v.saveSnapshot (name);
+
+            // Keep its place in the list.
+            auto updated = std::move (list.back());
+            list.pop_back();
+            list.insert (list.begin() + index, std::move (updated));
+        }
+
+        v.saveTools();
+    });
+}
+
+//==============================================================================
+void MasterView::chooseCamera (stage::CameraPreset preset)
+{
+    stage.setCameraPreset (preset, true);
+    stageState.camera = preset;
+    saveStageState();
+}
+
+bool MasterView::handleShortcut (tools::Shortcut shortcut)
+{
+    using tools::Shortcut;
+
+    switch (shortcut)
+    {
+        case Shortcut::cameraFront: chooseCamera (stage::CameraPreset::front); return true;
+        case Shortcut::cameraTop:   chooseCamera (stage::CameraPreset::top);   return true;
+        case Shortcut::cameraFree:  chooseCamera (stage::CameraPreset::free);  return true;
+        case Shortcut::hold:        toggleHold(); return true;
+        case Shortcut::monoFold:    toggleMono(); return true;
+        case Shortcut::snapshot:    askForSnapshotName(); return true;
+
+        case Shortcut::setTarget:
+        {
+            stage::TrackId id {};
+
+            if (stage.getHoveredTrack (id) || (hasHighlight && findTrack (highlighted, false) != nullptr))
+            {
+                if (! stage.getHoveredTrack (id))
+                    id = highlighted;
+
+                setTargetFromCurrent (id);
+            }
+            else
+            {
+                toolsBar.showStatus ("Click a track (or point at it), then press T", true);
+            }
+
+            return true;
+        }
+
+        case Shortcut::fitToScreen:
+        case Shortcut::none:
+        default:
+            return false;
     }
 }
 }

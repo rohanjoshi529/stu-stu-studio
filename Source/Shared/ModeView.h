@@ -1,6 +1,7 @@
 #pragma once
 
 #include <juce_gui_basics/juce_gui_basics.h>
+#include "Master/MixTools.h"
 
 namespace stu
 {
@@ -22,6 +23,10 @@ namespace stu
         /** The About box covers (true) or uncovers (false) the window. Master mode pauses
             its OpenGL view meanwhile (an OpenGL view can't be covered by other drawing). */
         virtual void setCoveredByOverlay (bool) {}
+
+        /** A keyboard shortcut (only when the plug-in window has the keyboard).
+            Return false if this mode doesn't use it: the key then goes back to the DAW. */
+        virtual bool handleShortcut (tools::Shortcut) { return false; }
 
     protected:
         /** A base size (at the default window size) multiplied by the UI scale. */

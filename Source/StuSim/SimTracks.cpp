@@ -20,7 +20,7 @@ const SimTrack* tracks (int& count)
         { "Organ",           0xff06b6d4, -25.0f,  0.25f, 0.50f,  6.0f, 0.1f },
         { "Pad",             0xff3b82f6, -24.0f,  0.00f, 0.95f,  5.0f, 0.0f },
         { "Strings",         0xff6366f1, -23.0f, -0.10f, 0.85f,  6.0f, 0.1f },
-        { "Synth Arp",       0xff8b5cf6, -22.0f,  0.45f, 0.40f,  9.0f, 0.6f },
+        { "Synth Arp",       0xff8b5cf6, -22.0f,  0.45f, 0.40f,  9.0f, 0.6f, true },
         { "Lead Vocal",      0xffa855f7, -13.0f,  0.00f, 0.05f,  9.0f, 0.5f },
         { "Backing Vox L",   0xffc084fc, -21.0f, -0.55f, 0.20f,  9.0f, 0.4f },
         { "Backing Vox R",   0xffc084fc, -21.0f,  0.55f, 0.20f,  9.0f, 0.4f },
@@ -167,7 +167,7 @@ void Simulator::tick()
         d.rmsDb[1] = d.displayRmsDb[1] = rmsR;
         d.pan = d.displayPan = pan;
         d.width = d.displayWidth = width;
-        d.correlation = d.displayCorrelation = 1.0f - width;
+        d.correlation = d.displayCorrelation = def.phaseTrouble ? -0.55f : 1.0f - width;
         d.volumeDb = s.volumeDb;
         d.panSetting = s.panSetting;
         d.publishCounter = ++s.counter;

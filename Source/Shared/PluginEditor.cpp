@@ -19,6 +19,34 @@ namespace
 }
 
 //==============================================================================
+bool StuEditor::keyPressed (const juce::KeyPress& key)
+{
+    if (about.isVisible())
+        return false;
+
+    int character = (int) key.getTextCharacter();
+    const int code = key.getKeyCode();
+
+    if (character == 0 && code >= 32 && code < 127)
+        character = code;
+
+    const auto mods = key.getModifiers();
+    const auto shortcut = tools::shortcutFor (character, mods.isCtrlDown(), mods.isAltDown(),
+                                              mods.isCommandDown() && ! mods.isCtrlDown(), mods.isShiftDown());
+
+    if (shortcut == tools::Shortcut::none)
+        return false;   // not ours: JUCE passes it on to the DAW
+
+    if (shortcut == tools::Shortcut::fitToScreen)
+    {
+        fitToScreen();
+        return true;
+    }
+
+    return body != nullptr && body->handleShortcut (shortcut);
+}
+
+//==============================================================================
 StuEditor::StuEditor (StuProcessor& p)
     : AudioProcessorEditor (p),
       processor (p),
@@ -26,6 +54,10 @@ StuEditor::StuEditor (StuProcessor& p)
       about (formatName (p.wrapperType))
 {
     setLookAndFeel (&theme);
+
+    // Keyboard shortcuts: the window takes the keyboard only when clicked (never by itself),
+    // and every key it doesn't use goes straight back to the DAW (see keyPressed).
+    setWantsKeyboardFocus (true);
 
     header.onTitleClicked      = [this] { about.show(); };
     header.onSizeButtonClicked = [this] { showSizeMenu(); };
@@ -191,8 +223,10 @@ void StuEditor::syncWithProcessor()
 
 void StuEditor::buildBodyForMode()
 {
-    if (body != nullptr)
-        removeChildComponent (body.get());
+    // Delete the old body while it is still inside the window: its OpenGL view must
+    // shut down while it can still reach the window (otherwise, on Linux, the window
+    // keeps a pointer to the deleted view). Deleting a child also removes it.
+    body.reset();
 
     if (shownMode == PluginMode::master)
         body = std::make_unique<MasterView> (processor);

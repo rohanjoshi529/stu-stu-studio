@@ -496,6 +496,26 @@ void StuProcessor::setStageState (const StageState& newState)
     updateHostDisplay (ChangeDetails().withNonParameterStateChanged (true));
 }
 
+tools::MixToolsState StuProcessor::getMixTools() const
+{
+    const juce::ScopedLock sl (stageLock);
+    return mixTools;
+}
+
+void StuProcessor::setMixTools (const tools::MixToolsState& newState)
+{
+    {
+        const juce::ScopedLock sl (stageLock);
+
+        if (newState == mixTools)
+            return;
+
+        mixTools = newState;
+    }
+
+    updateHostDisplay (ChangeDetails().withNonParameterStateChanged (true));
+}
+
 LinkStatus StuProcessor::getLinkStatus() const noexcept
 {
     LinkStatus s;
@@ -533,6 +553,12 @@ void StuProcessor::getStateInformation (juce::MemoryBlock& destData)
         state.setProperty (stagePanelProp, st.sidePanelOpen, nullptr);
         state.setProperty (stageHiddenProp, hiddenToText (st.hidden), nullptr);
     }
+
+    // Mixing tools: one <MixTools> child (targets, snapshots, ...).
+    state.removeChild (state.getChildWithName (tools::xml::root), nullptr);
+
+    if (const auto toolsXml = tools::toXml (getMixTools()))
+        state.appendChild (juce::ValueTree::fromXml (*toolsXml), nullptr);
 
     const auto id = getTrackIdentity();
     state.setProperty (nameProp, id.name, nullptr);
@@ -576,8 +602,15 @@ void StuProcessor::setStateInformation (const void* data, int sizeInBytes)
         st.trails = static_cast<bool> (state.getProperty (stageTrailsProp, false));
         st.sidePanelOpen = static_cast<bool> (state.getProperty (stagePanelProp, true));
         st.hidden = hiddenFromText (state.getProperty (stageHiddenProp, "").toString());
+
+        const auto toolsTree = state.getChildWithName (tools::xml::root);
+        const auto toolsXml = toolsTree.isValid() ? toolsTree.createXml() : nullptr;
+        auto mt = tools::fromXml (toolsXml.get());
+        state.removeChild (toolsTree, nullptr);   // not part of the parameter state
+
         const juce::ScopedLock sl (stageLock);
         stageState = st;
+        mixTools = std::move (mt);
     }
 
     {

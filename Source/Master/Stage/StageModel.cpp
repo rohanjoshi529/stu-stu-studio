@@ -11,6 +11,8 @@ void StageModel::update (const std::vector<link::LinkedTrack>& tracks, std::uint
     s.depthMode = settings.depthMode;
     s.range = depthRangeFor (settings.depthMode);
     s.trails = settings.trails;
+    s.monoFold = settings.monoFold;
+    s.holdTag = settings.holdTag;
     ++s.serial;
     const auto& g = s.geometry;
 
@@ -76,6 +78,16 @@ void StageModel::update (const std::vector<link::LinkedTrack>& tracks, std::uint
         st.pan = t.data.displayPan;
         st.width = t.data.displayWidth;
 
+        // Mono fold: what this track loses when the mix is summed to mono.
+        const auto mono = tools::monoFold (t.data.displayRmsDb[0], t.data.displayRmsDb[1], t.data.displayCorrelation);
+        st.monoValid = mono.valid && ! st.inactive;
+        st.monoLossDb = mono.lossDb;
+        st.monoSeverity = mono.severity;
+        st.phaseProblem = mono.phaseProblem;
+
+        if (settings.monoFold && st.monoValid && st.depthValue > -99.0f)
+            st.depthValue += mono.lossDb;   // the 0 dB reference stays the stereo one, so losses show
+
         st.radius = loudnessToRadius (st.depthValue, s.range, g);
         st.stretch = widthToStretch (st.width, g);
         st.columnHeight = levelToHeight (st.levelDb, g);
@@ -106,11 +118,104 @@ void StageModel::update (const std::vector<link::LinkedTrack>& tracks, std::uint
             mem.trail.clear();
         }
 
+        // Target: the ghost sphere and the change needed to get there.
+        if (const auto target = settings.targets.find (id); target != settings.targets.end())
+        {
+            const auto check = tools::checkTarget (st.lufs, st.pan, target->second, settings.tolerance);
+            const float depth = settings.depthMode == DepthMode::relative
+                                  ? (s.referenceLufs > -99.0f ? target->second.lufs - s.referenceLufs : -100.0f)
+                                  : target->second.lufs;
+            st.hasTarget = true;
+            st.targetRadius = loudnessToRadius (depth, s.range, g);
+            st.targetPosition = { panToX (target->second.pan, g), st.columnHeight + st.targetRadius, loudnessToZ (depth, s.range, g) };
+            st.targetOk = check.ok;
+            st.targetApplying = settings.applying.count (id) > 0 && ! check.ok;
+            st.targetText = juce::String::fromUTF8 (st.targetApplying ? "applying\xe2\x80\xa6"
+                                                                      : tools::describeChange (check).c_str());
+        }
+
         s.tracks.push_back (std::move (st));
     }
+
+    updateTools (settings);
 
     // Forget tracks that have gone away.
     for (auto it = memory.begin(); it != memory.end();)
         it = it->second.lastSeenMs != nowMs ? memory.erase (it) : std::next (it);
+}
+}
+
+namespace stu::stage
+{
+void StageModel::updateTools (const StageSettings& settings)
+{
+    auto& s = snapshot;
+    const auto& g = s.geometry;
+
+    // Snapshot overlay: ghost outlines where the tracks were.
+    s.ghosts.clear();
+    s.overlayName = settings.overlay != nullptr ? settings.overlay->name : juce::String();
+
+    if (settings.overlay != nullptr)
+    {
+        // Relative mode: the snapshot's own loudest track is its 0 dB (compares the layout).
+        float snapReference = -100.0f;
+
+        for (const auto& t : settings.overlay->tracks)
+            if (settings.hidden.count (t.id) == 0)
+                snapReference = std::max (snapReference, t.lufs);
+
+        for (const auto& t : settings.overlay->tracks)
+        {
+            if (settings.hidden.count (t.id) > 0 || t.lufs <= -99.0f)
+                continue;
+
+            GhostTrack gh;
+            gh.id = t.id;
+            gh.colourARGB = t.colourARGB;
+            const float depth = s.depthMode == DepthMode::relative ? t.lufs - snapReference : t.lufs;
+            gh.radius = loudnessToRadius (depth, s.range, g);
+            gh.stretch = widthToStretch (t.width, g);
+            gh.position = { panToX (t.pan, g), levelToHeight (t.levelDb, g) + gh.radius, loudnessToZ (depth, s.range, g) };
+
+            for (const auto& cur : s.tracks)
+                if (cur.id == t.id)
+                {
+                    gh.hasCurrent = true;
+                    gh.currentPosition = cur.position;
+                }
+
+            s.ghosts.push_back (gh);
+        }
+    }
+
+    // Pan crowding and the left / right weight (buses and greyed-out tracks don't count).
+    std::vector<tools::CrowdInput> inputs;
+    inputs.reserve (s.tracks.size());
+
+    for (const auto& t : s.tracks)
+        inputs.push_back ({ t.pan, t.lufs, ! t.inactive && ! t.bus });
+
+    s.leftWeight = tools::leftWeight (inputs);
+    s.crowds.clear();
+
+    for (const auto& c : tools::findCrowds (inputs))
+    {
+        CrowdMark m;
+        float zMin = 1.0e9f, zMax = -1.0e9f;
+
+        for (const int i : c.members)
+        {
+            zMin = std::min (zMin, s.tracks[(size_t) i].position.z);
+            zMax = std::max (zMax, s.tracks[(size_t) i].position.z);
+        }
+
+        m.x = panToX (c.centrePan, g);
+        m.z = (zMin + zMax) * 0.5f;
+        m.halfWidth = (panToX (c.maxPan, g) - panToX (c.minPan, g)) * 0.5f + 0.55f;
+        m.halfDepth = (zMax - zMin) * 0.5f + 0.55f;
+        m.text = juce::String::fromUTF8 (tools::describeCrowd (c).c_str());
+        s.crowds.push_back (m);
+    }
 }
 }
