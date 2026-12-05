@@ -7,6 +7,7 @@
 #include "Master/MixAnalysis.h"
 #include "Master/Stage/StageModel.h"
 #include "Master/MixToolsState.h"
+#include "Master/History.h"
 
 namespace stu
 {
@@ -64,6 +65,20 @@ namespace stu
         bool footer = true;        // stamp "Stu-Stu-Studio · Designed by R.J.", date/time, loudness below the picture
 
         bool operator== (const ScreenshotSettings& o) const noexcept { return doubleSize == o.doubleSize && footer == o.footer; }
+    };
+
+    /** Master mode's pause / slow-motion choices (added in 1.2; saved in the state).
+        They only change what is SHOWN: the audio and the DAW's transport are never touched. */
+    struct ReplaySettings
+    {
+        int historySeconds = history::HistoryRecorder::defaultSeconds;   // how much is recorded (10..300)
+        float motion = 0.0f;          // 0 = Fast (as before) .. 1 = Calm (extra smoothing of sphere movement)
+        bool freezeOnStop = false;    // pause the display when the DAW stops playing
+
+        bool operator== (const ReplaySettings& o) const noexcept
+        {
+            return historySeconds == o.historySeconds && juce::exactlyEqual (motion, o.motion) && freezeOnStop == o.freezeOnStop;
+        }
     };
 
     class StuProcessor final : public juce::AudioProcessor,
@@ -143,6 +158,19 @@ namespace stu
         ScreenshotSettings getScreenshotSettings() const noexcept   { return { screenshotDouble.load(), screenshotFooter.load() }; }
         void setScreenshotSettings (const ScreenshotSettings&);
 
+        //== Master mode: pause and slow motion (message thread) ======================
+        ReplaySettings getReplaySettings() const noexcept;
+        void setReplaySettings (const ReplaySettings&);
+        /** Every track and the Master's readings, 30 frames a second, for the last N seconds.
+            Recorded on the message thread (by the open Master window, or by this processor's
+            timer when the window is closed). Allocated only in Master mode. */
+        history::HistoryRecorder& getHistory() noexcept   { return history; }
+        /** The Master window recorded a frame (with its Hold values): the timer then doesn't. */
+        void noteFrameRecordedByView (std::uint64_t nowMs) noexcept   { lastViewRecordMs = nowMs; }
+        /** Where the DAW's playhead is (Master mode; copied from the audio thread with atomics).
+            Not valid if the DAW sent no position or stopped processing audio. */
+        history::Playhead getPlayhead() const noexcept;
+
         //== Master mode: mixing tools (targets, hold, snapshots, mono fold) ===========
         tools::MixToolsState getMixTools() const;
         void setMixTools (const tools::MixToolsState&);   // message thread
@@ -205,6 +233,23 @@ namespace stu
         std::atomic<std::uint32_t> audioBlocks { 0 }, bypassedBlocks { 0 };
         std::uint32_t lastAudioBlocks = 0, lastBypassedBlocks = 0;
         std::uint64_t lastAudioMs = 0, lastBypassedMs = 0;
+
+        // Master mode: the DAW's playhead, written by the audio thread (plain atomic stores, no locks).
+        std::atomic<bool> phValid { false }, phPlaying { false }, phHasBars { false };
+        std::atomic<double> phSeconds { 0.0 }, phPpq { 0.0 }, phBarStartPpq { 0.0 };
+        std::atomic<int> phNumerator { 4 }, phDenominator { 4 };
+        std::atomic<std::uint32_t> phBlocks { 0 };
+        mutable std::uint32_t phLastBlocks = 0;
+        mutable std::uint64_t phLastBlockMs = 0;
+
+        // Master mode: the history (message thread only).
+        void recordHistory (std::uint64_t now);
+        history::HistoryRecorder history;
+        std::vector<link::LinkedTrack> historyTracks;
+        std::uint64_t lastViewRecordMs = 0;
+        std::atomic<int> historySeconds { history::HistoryRecorder::defaultSeconds };
+        std::atomic<float> motion { 0.0f };
+        std::atomic<bool> freezeOnStop { false };
 
         std::atomic<int> linkMasterRoute { 0 };
         std::atomic<bool> linkSharedOk { false }, linkTableFull { false };

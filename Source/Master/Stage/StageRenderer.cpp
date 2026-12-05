@@ -474,7 +474,7 @@ void StageRenderer::drawLabels (juce::OpenGLContext& context, const StageSnapsho
     }
 
     // Tool tags (HOLD, MONO FOLD, the compared snapshot) under the buttons, top left.
-    struct Tag { juce::String text; juce::Colour colour; juce::Rectangle<float> bounds; };
+    struct Tag { juce::String text; juce::Colour colour; juce::Rectangle<float> bounds; bool big = false; };
     std::vector<Tag> tags;
     const auto tagFont = Theme::font (11.5f * s, true);
     {
@@ -499,6 +499,16 @@ void StageRenderer::drawLabels (juce::OpenGLContext& context, const StageSnapsho
             tags.push_back ({ text, colour, { x, y, w, h } });
             x += w + 5.0f * s;
         };
+
+        // Paused / replaying: a big filled badge, first (it must not be missed).
+        if (snap.replayBadge.isNotEmpty())
+        {
+            const auto font = Theme::font (14.0f * s, true);
+            const float bh = 26.0f * s;
+            const float w = juce::jmin (W - 16.0f * s, juce::GlyphArrangement::getStringWidth (font, snap.replayBadge) + 22.0f * s);
+            tags.push_back ({ snap.replayBadge, style.replayBadge, { x, y, w, bh }, true });
+            x += w + 5.0f * s;
+        }
 
         if (snap.holdTag.isNotEmpty())       addTag (snap.holdTag, style.holdTag);
         if (snap.monoFold)                   addTag ("MONO FOLD", style.monoWarn);
@@ -767,6 +777,17 @@ void StageRenderer::drawLabels (juce::OpenGLContext& context, const StageSnapsho
 
     for (const auto& tag : tags)
     {
+        if (tag.big)
+        {
+            g.setColour (tag.colour);
+            g.fillRoundedRectangle (tag.bounds, tag.bounds.getHeight() * 0.5f);
+            g.setColour (style.background);
+            g.setFont (Theme::font (14.0f * s, true));
+            g.drawFittedText (tag.text, tag.bounds.reduced (8.0f * s, 0.0f).toNearestInt(), juce::Justification::centred, 1, 0.6f);
+            g.setFont (tagFont);
+            continue;
+        }
+
         g.setColour (style.tagBack);
         g.fillRoundedRectangle (tag.bounds, tag.bounds.getHeight() * 0.5f);
         g.setColour (tag.colour);

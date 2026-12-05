@@ -8,7 +8,7 @@ Guidance for Claude (and any developer) working on this repository.
 - Branding: every window's header shows **"Stu-Stu-Studio"** with **"Designed by R.J."**
   beneath it. Clicking the title opens an About box with the version.
   Manufacturer name in DAWs: **R.J.** Category: Analyzer.
-- Current version: see `project(... VERSION ...)` in `CMakeLists.txt` (1.1.0). The release
+- Current version: see `project(... VERSION ...)` in `CMakeLists.txt` (1.2.0). The release
   workflow checks that a pushed tag `vX.Y.Z` matches it.
 - **Licence: GNU AGPLv3** (`LICENSE`), because JUCE is used under its AGPLv3 option. The repo
   must stay public and every release must have its source. Third-party notices: `CREDITS.txt`
@@ -299,6 +299,38 @@ track is mono in / stereo out) → Volume & Pan (Track mode only) → measure.
   The Settings panel scrolls (Viewport) when the window is small.
 - Tests: `Tests/ScreenshotTests.cpp` (in the plug-in test program). `STU_TEST_ON_DESKTOP=1` puts
   the window on screen so the OpenGL readback is used; `STU_TEST_SCREENSHOT_DIR` keeps the PNGs.
+
+## Pause and slow motion (1.2, Master mode - display only)
+- **Never touches the audio or the DAW's transport.** Only what is drawn goes back in time.
+- `Source/Master/History.*` (`stu::history`, juce_core only, unit-tested in `Tests/HistoryTests.cpp`):
+  - `HistoryRecorder`: pre-allocated ring of 30 frames/s, 10..300 s (default 60). Per frame: time,
+    `Playhead` (bar/beat/seconds, playing), master `MeterValues`, held flag, and up to 128 track
+    samples (16-bit quantised: dB x100, others x10000; live and Hold values). Track ID/name/colour
+    in an identity table (cleared with the history if it would overflow). 60 s ≈ 9.6 MB, 5 min ≈ 48 MB.
+    `readAt (timeMs, ...)` blends the two nearest frames (no blending across gaps > 1 s).
+  - `ReplayClock`: live / paused / playing, speeds 1, 0.5, 0.25, 0.1; reaching "now" goes live.
+  - `motionTimeConstant (calm)` (0 = no smoothing, up to 0.8 s), `describeAgo`.
+- Owned by the processor (`StuProcessor::getHistory`), so it keeps recording with the window closed:
+  MasterView records with its shown values each refresh (`noteFrameRecordedByView`); the processor
+  timer records only if the view didn't within 100 ms. Allocated in Master mode only, freed in Track mode.
+- Playhead: the one audio-thread change - relaxed atomic stores in `processBlock` (Master mode) from
+  `getPlayHead()->getPosition()`. `getPlayhead()` is invalid if no block came for 300 ms.
+- MasterView: pausing copies the live `StageModel` into `replayModel` (exact frozen picture); seeking
+  resets it. While not live, the stage, side panel, Master panel and screenshots
+  (`ModeView::getShownMasterReadings`) show the replayed values. Apply / Apply all are blocked.
+- UI: Pause button first in the tools row; `ReplayBar` (LIVE, Play/Pause, speeds, `Timeline` with the
+  loudness curve, bar numbers, cursor) under the stage while not live - never on it. Badge
+  "PAUSED · Bar 17 beat 3 · 12.4 s ago" / "REPLAY 0.25x · ..." (`StageSnapshot::replayBadge`, big amber tag).
+- Shortcuts: P (live→paused, paused→live, replaying→paused), L live, `[` slower (from live: pause),
+  `]` faster. Plain keys only, like the others.
+- **Calm motion**: `StageView::setMotion`; the GL thread smooths positions/sizes of a copy of the
+  snapshot (`calmed`). The numbers are never smoothed. Fast (0) = unchanged.
+- **Freeze when the DAW stops**: pauses when the playhead goes playing → stopped; goes live on play
+  (only if it paused itself).
+- State: `historySeconds` (10..300), `stageMotion` (0..1), `freezeOnStop`. Settings tab rows after Low power.
+- Tests: `Tests/HistoryTests.cpp` (ring buffer, interpolation, clock, motion maths, shortcuts),
+  `Tests/ReplayTests.cpp` (plug-in level: recording with window closed, playhead, bit-identical audio,
+  settings, pause/seek/replay/keys/LIVE/screenshot readings, freeze on stop, layouts/tooltips).
 
 ## Release
 - `packaging/installer.iss` (Inno Setup 6): product "Stu-Stu-Studio", publisher "Stu-Stu-Studio,

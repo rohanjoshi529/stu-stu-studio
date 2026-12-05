@@ -601,7 +601,7 @@ public:
             for (const auto& [h, t] : HelpOverlay::sectionsFor (PluginMode::master))
                 all << h << " " << t << " ";
 
-            for (auto word : { "Hold", "Snapshot", "Mono", "Target", "Low power", "Bus", "LUFS", "pan", "Screenshot" })
+            for (auto word : { "Hold", "Snapshot", "Mono", "Target", "Low power", "Bus", "LUFS", "pan", "Screenshot", "Pause", "slow", "LIVE", "Motion" })
                 expect (all.containsIgnoreCase (word), juce::String ("master help doesn't mention ") + word);
         }
 

@@ -10,13 +10,16 @@ namespace
 
 ToolsBar::ToolsBar()
 {
-    for (auto* b : { &holdButton, &monoButton })
+    for (auto* b : { &pauseButton, &holdButton, &monoButton })
     {
         b->setClickingTogglesState (false);
         b->setColour (juce::TextButton::buttonOnColourId, Colours::accent);
         b->setColour (juce::TextButton::textColourOnId, Colours::background);
     }
 
+    pauseButton.setTooltip ("Pause (P): freeze the 3D view and all numbers on this moment while the music keeps playing. "
+                            "Then drag the timeline below the 3D view, or replay in slow motion. LIVE (L) returns to real time. "
+                            "Only the display pauses: the audio and your DAW are never touched.");
     holdButton.setTooltip ("Hold (H): average each track's level and pan over a window, so the picture is steady");
     holdWindowButton.setTooltip ("Choose how long Hold averages over");
     snapshotButton.setTooltip ("Snapshots (S saves one): save the layout with a name, show a saved one as ghost outlines");
@@ -24,6 +27,7 @@ ToolsBar::ToolsBar()
     targetsButton.setTooltip ("Targets (T sets one): where you want tracks; tolerances");
     applyAllButton.setTooltip ("Send every target's change to its track's Stu-Stu-Studio Volume / Pan (never the DAW's faders)");
 
+    pauseButton.onClick      = [this] { if (onPauseToggled) onPauseToggled(); };
     holdButton.onClick       = [this] { if (onHoldToggled) onHoldToggled(); };
     holdWindowButton.onClick = [this] { if (onHoldMenu) onHoldMenu(); };
     snapshotButton.onClick   = [this] { if (onSnapshotMenu) onSnapshotMenu(); };
@@ -31,7 +35,7 @@ ToolsBar::ToolsBar()
     targetsButton.onClick    = [this] { if (onTargetsMenu) onTargetsMenu(); };
     applyAllButton.onClick   = [this] { if (onApplyAll) onApplyAll(); };
 
-    for (auto* b : { &holdButton, &holdWindowButton, &snapshotButton, &monoButton, &targetsButton, &applyAllButton })
+    for (auto* b : { &pauseButton, &holdButton, &holdWindowButton, &snapshotButton, &monoButton, &targetsButton, &applyAllButton })
     {
         b->setWantsKeyboardFocus (false);
         addAndMakeVisible (*b);
@@ -67,9 +71,11 @@ ToolsBar::~ToolsBar()
 void ToolsBar::setState (const State& s)
 {
     const bool layoutChanged = s.holdWindowText != state.holdWindowText || s.targets != state.targets
-                            || s.overlay != state.overlay || holdWindowButton.getButtonText().isEmpty();
+                            || s.overlay != state.overlay || holdWindowButton.getButtonText().isEmpty()
+                            || s.paused != state.paused;
     state = s;
 
+    pauseButton.setToggleState (s.paused, juce::dontSendNotification);
     holdButton.setToggleState (s.holdOn, juce::dontSendNotification);
     monoButton.setToggleState (s.monoOn, juce::dontSendNotification);
     applyAllButton.setEnabled (s.targets > 0);
@@ -78,6 +84,7 @@ void ToolsBar::setState (const State& s)
     {
         holdWindowButton.setButtonText ((s.holdWindowText.isEmpty() ? juce::String ("5 s") : s.holdWindowText) + downArrow);
         snapshotButton.setButtonText ((s.overlay.isEmpty() ? juce::String ("Snapshots") : "Ghosts: " + s.overlay) + downArrow);
+        pauseButton.setButtonText (s.paused ? "Paused" : "Pause");
         targetsButton.setButtonText ("Targets" + (s.targets > 0 ? " (" + juce::String (s.targets) + ")" : juce::String()) + downArrow);
         resized();
     }
@@ -157,7 +164,7 @@ void ToolsBar::resized()
         return juce::roundToInt (juce::GlyphArrangement::getStringWidth (font, b.getButtonText()) + 20.0f * uiScale);
     };
 
-    for (auto* b : { &holdButton, &holdWindowButton, &snapshotButton, &monoButton, &targetsButton, &applyAllButton })
+    for (auto* b : { &pauseButton, &holdButton, &holdWindowButton, &snapshotButton, &monoButton, &targetsButton, &applyAllButton })
         b->setVisible (! naming);
 
     nameEditor.setVisible (naming);
@@ -180,6 +187,8 @@ void ToolsBar::resized()
         return;
     }
 
+    pauseButton.setBounds (area.removeFromLeft (juce::roundToInt (juce::GlyphArrangement::getStringWidth (font, "Paused") + 20.0f * uiScale)));
+    area.removeFromLeft (gap * 2);
     holdButton.setBounds (area.removeFromLeft (widthFor (holdButton)));
     area.removeFromLeft (juce::roundToInt (1.0f * uiScale));
     holdWindowButton.setBounds (area.removeFromLeft (widthFor (holdWindowButton)));

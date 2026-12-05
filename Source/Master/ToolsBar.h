@@ -4,7 +4,7 @@
 
 namespace stu
 {
-    /** The row of mixing tools above the 3D stage: Hold (and its window), Snapshots,
+    /** The row of mixing tools above the 3D stage: Pause (1.2), Hold (and its window), Snapshots,
         Mono fold, Targets, Apply all, and a status message on the right.
         When a snapshot is being named, the row turns into a name box (Enter = save,
         Esc = cancel). It sits next to the stage, never on top of it. */
@@ -22,6 +22,7 @@ namespace stu
             int targets = 0;               // how many tracks have a target
             int snapshots = 0;
             juce::String overlay;          // compared snapshot ("" = none)
+            bool paused = false;           // the display is paused or replaying (not live)
         };
 
         void setState (const State&);
@@ -36,11 +37,12 @@ namespace stu
         bool isAskingForName() const noexcept   { return naming; }
         void cancelName();
 
-        std::function<void()> onHoldToggled, onHoldMenu, onSnapshotMenu, onMonoToggled, onTargetsMenu, onApplyAll;
+        std::function<void()> onPauseToggled, onHoldToggled, onHoldMenu, onSnapshotMenu, onMonoToggled, onTargetsMenu, onApplyAll;
 
         juce::Component& getSnapshotButton() noexcept   { return snapshotButton; }
         juce::Component& getTargetsButton() noexcept    { return targetsButton; }
         juce::Component& getHoldMenuButton() noexcept   { return holdWindowButton; }
+        juce::Button& getPauseButton() noexcept         { return pauseButton; }
 
         void paint (juce::Graphics&) override;
         void resized() override;
@@ -49,7 +51,7 @@ namespace stu
         void timerCallback() override;
         void finishName (bool save);
 
-        juce::TextButton holdButton { "Hold" }, holdWindowButton, snapshotButton { "Snapshots" },
+        juce::TextButton pauseButton { "Pause" }, holdButton { "Hold" }, holdWindowButton, snapshotButton { "Snapshots" },
                          monoButton { "Mono fold" }, targetsButton { "Targets" }, applyAllButton { "Apply all" };
         juce::TextEditor nameEditor;
         juce::TextButton saveButton { "Save" }, cancelButton { "Cancel" };

@@ -1,4 +1,4 @@
-Stu-Stu-Studio 1.1  -  3D mix visualizer
+Stu-Stu-Studio 1.2  -  3D mix visualizer
 Designed by R.J.
 ========================================
 
@@ -16,7 +16,7 @@ WHAT'S IN THIS ZIP
   README-INSTALL.txt           This file.
   LICENSE.txt, CREDITS.txt     The licence and third-party notices.
 
-  There is also an installer, Stu-Stu-Studio-1.1.0-Setup.exe, on the
+  There is also an installer, Stu-Stu-Studio-1.2.0-Setup.exe, on the
   download page. It does step 1 below for you and adds an uninstaller
   (Windows Settings > Apps > Stu-Stu-Studio > Uninstall).
 
@@ -25,7 +25,7 @@ The plug-in is 64-bit VST3 for Windows. Nothing else needs installing.
 
 1. INSTALL
 ----------
-  Easiest: run Stu-Stu-Studio-1.1.0-Setup.exe and click Next. Windows may
+  Easiest: run Stu-Stu-Studio-1.2.0-Setup.exe and click Next. Windows may
   say "Windows protected your PC" because the installer is not code-signed:
   click "More info" > "Run anyway". Then go to step 3.
 
@@ -201,8 +201,9 @@ The plug-in is 64-bit VST3 for Windows. Nothing else needs installing.
   SETTINGS (the Settings tab at the top of the side panel): what drives
   front/back (short-term LUFS, RMS or peak), relative or absolute, the depth
   range (18 to 48 dB), the loudness target, target tolerances, Hold time,
-  trails, and LOW POWER (30 frames per second, no glow or trails - for
-  laptops). All saved with the project.
+  trails, LOW POWER (30 frames per second, no glow or trails - for
+  laptops), how far Pause can go back, Motion and Freeze-on-stop.
+  All saved with the project.
 
   SCREENSHOTS (Master window, new in 1.1): click the camera button at the
   top (or press C). The picture - the 3D view and all the panels, exactly as
@@ -213,6 +214,18 @@ The plug-in is 64-bit VST3 for Windows. Nothing else needs installing.
   resolution, or 2x for sharp sharing), a footer with the date, integrated
   loudness and true peak (on by default), and the folder.
 
+  PAUSE AND SLOW MOTION (Master window, new in 1.2): the spheres can move
+  too fast to read. Press P (or click Pause above the 3D view) and the
+  picture and all numbers freeze on that moment - the music keeps playing;
+  only the display stops (Stu-Stu-Studio never touches your audio or your
+  DAW's transport). A strip appears under the 3D view showing the last
+  minute (up to 5 minutes, see Settings) with bar numbers while the DAW
+  plays: drag it to any moment. Play it back at 1x, 0.5x, 0.25x or 0.1x
+  ([ slower, ] faster). LIVE (or L) goes back to real time.
+  In Settings: MOTION (Fast .. Calm) makes the spheres glide more calmly in
+  the live view too (the numbers stay exact), and "Freeze the display when
+  the DAW stops" keeps the last moment on screen when you press Stop.
+
   HELP: press ? (or click the ? button) for a plain-language explanation of
   everything. Hover over any button or number for a short tip.
 
@@ -221,6 +234,8 @@ The plug-in is 64-bit VST3 for Windows. Nothing else needs installing.
     H          Hold on / off                   S  save a snapshot
     M          Mono fold on / off              F  fit the window to the screen
     C          screenshot                      ?  help
+    P          pause / back to live            L  live (real time)
+    [ / ]      slower / faster replay
   They only work after you click inside the plug-in window. All other keys
   (Space, Ctrl+S, Ctrl+C, ...) and these letters with Ctrl / Alt / Shift go to your
   DAW as usual. F also works in Track mode.

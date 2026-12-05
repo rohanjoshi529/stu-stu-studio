@@ -29,6 +29,9 @@ namespace
     const juce::Identifier stageSourceProp  { "stageDepthSource" };
     const juce::Identifier stageSpanProp    { "stageDepthRangeDb" };
     const juce::Identifier stageLowPowerProp { "stageLowPower" };
+    const juce::Identifier historySecondsProp { "historySeconds" };   // (added in 1.2)
+    const juce::Identifier stageMotionProp    { "stageMotion" };      // 0 fast .. 1 calm (added in 1.2)
+    const juce::Identifier freezeOnStopProp   { "freezeOnStop" };     // (added in 1.2)
 
     const char* cameraName (stage::CameraPreset p)
     {
@@ -194,6 +197,32 @@ void StuProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
     // Master mode: audio passes through unchanged and is measured.
     chain.process (buffer, trackMode);
     audioBlocks.fetch_add (1, std::memory_order_relaxed);   // "audio is running" (lock-free counter)
+
+    // Master mode: remember where the DAW's playhead is, for the history's timeline (bars).
+    // Only reads the position the DAW hands us and stores a few numbers; the audio is not
+    // touched and the transport is never controlled.
+    if (! trackMode)
+    {
+        const auto* host = getPlayHead();
+        const auto position = host != nullptr ? host->getPosition() : juce::Optional<juce::AudioPlayHead::PositionInfo>();
+
+        if (position.hasValue())
+        {
+            const auto ppq = position->getPpqPosition();
+            const auto barStart = position->getPpqPositionOfLastBarStart();
+            const auto signature = position->getTimeSignature();
+            phPlaying.store (position->getIsPlaying(), std::memory_order_relaxed);
+            phSeconds.store (position->getTimeInSeconds().orFallback (0.0), std::memory_order_relaxed);
+            phHasBars.store (ppq.hasValue() && barStart.hasValue(), std::memory_order_relaxed);
+            phPpq.store (ppq.orFallback (0.0), std::memory_order_relaxed);
+            phBarStartPpq.store (barStart.orFallback (0.0), std::memory_order_relaxed);
+            phNumerator.store (signature.hasValue() ? signature->numerator : 4, std::memory_order_relaxed);
+            phDenominator.store (signature.hasValue() ? signature->denominator : 4, std::memory_order_relaxed);
+        }
+
+        phValid.store (position.hasValue(), std::memory_order_relaxed);
+        phBlocks.fetch_add (1, std::memory_order_relaxed);
+    }
 }
 
 void StuProcessor::processBlockBypassed (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
@@ -299,8 +328,12 @@ void StuProcessor::timerCallback()
     const int ch = channel.load();
     ++ticksSinceStart;
 
+    if (getMode() != PluginMode::master && history.isAllocated())
+        history.setLengthSeconds (0);   // Track mode: give the memory back
+
     if (getMode() == PluginMode::master)
     {
+        recordHistory (now);
         trackLink.release();
         linkReader.writeMasterHeartbeat (ch, now);
         linkMasterRoute.store (0);
@@ -324,6 +357,78 @@ void StuProcessor::timerCallback()
     linkMasterRoute.store ((int) trackLink.findMaster (now));
     linkSharedOk.store (trackLink.isSharedMemoryAvailable());
     linkTableFull.store (trackLink.isTableFull());
+}
+
+//==============================================================================
+// Master mode: pause and slow motion (message thread).
+ReplaySettings StuProcessor::getReplaySettings() const noexcept
+{
+    return { historySeconds.load(), motion.load(), freezeOnStop.load() };
+}
+
+void StuProcessor::setReplaySettings (const ReplaySettings& wanted)
+{
+    ReplaySettings r = wanted;
+    r.historySeconds = juce::jlimit (history::HistoryRecorder::minSeconds, history::HistoryRecorder::maxSeconds, r.historySeconds);
+    r.motion = juce::jlimit (0.0f, 1.0f, r.motion);
+
+    if (r == getReplaySettings())
+        return;
+
+    historySeconds.store (r.historySeconds);
+    motion.store (r.motion);
+    freezeOnStop.store (r.freezeOnStop);
+
+    if (history.isAllocated())
+        history.setLengthSeconds (r.historySeconds);   // a new buffer (the recording starts again)
+
+    stateChanged();
+}
+
+history::Playhead StuProcessor::getPlayhead() const noexcept
+{
+    history::Playhead p;
+    const auto now = link::nowMs();
+    const auto blocks = phBlocks.load (std::memory_order_relaxed);
+
+    if (blocks != phLastBlocks)
+    {
+        phLastBlocks = blocks;
+        phLastBlockMs = now;
+    }
+
+    // The DAW stopped calling us (some do when stopped): no position, not playing.
+    if (! phValid.load (std::memory_order_relaxed) || now - phLastBlockMs > 300)
+        return p;
+
+    p.valid = true;
+    p.playing = phPlaying.load (std::memory_order_relaxed);
+    p.seconds = phSeconds.load (std::memory_order_relaxed);
+    p.hasBars = phHasBars.load (std::memory_order_relaxed);
+
+    if (p.hasBars)
+        history::barAndBeat (phPpq.load (std::memory_order_relaxed), phBarStartPpq.load (std::memory_order_relaxed),
+                             phNumerator.load (std::memory_order_relaxed), phDenominator.load (std::memory_order_relaxed),
+                             p.bar, p.beat);
+
+    return p;
+}
+
+void StuProcessor::recordHistory (std::uint64_t now)
+{
+    if (! history.isAllocated() || history.getLengthSeconds() != historySeconds.load())
+    {
+        history.setLengthSeconds (historySeconds.load());   // a project loaded with another length
+        historyTracks.reserve (2 * link::slotsPerChannel);
+    }
+
+    // The open Master window records (with its Hold values); otherwise we do, so the
+    // history keeps going while the window is closed.
+    if (now - lastViewRecordMs < 100)
+        return;
+
+    linkReader.collect (channel.load(), now, historyTracks);
+    history.record (now, historyTracks, nullptr, getMeters().read(), getPlayhead());
 }
 
 std::uint32_t StuProcessor::computeActivityFlags (std::uint64_t now)
@@ -571,6 +676,13 @@ void StuProcessor::getStateInformation (juce::MemoryBlock& destData)
         state.setProperty (stageLowPowerProp, st.lowPower, nullptr);
     }
 
+    {
+        const auto r = getReplaySettings();
+        state.setProperty (historySecondsProp, r.historySeconds, nullptr);
+        state.setProperty (stageMotionProp, r.motion, nullptr);
+        state.setProperty (freezeOnStopProp, r.freezeOnStop, nullptr);
+    }
+
     state.setProperty (screenshotScaleProp, screenshotDouble.load() ? 2 : 1, nullptr);
     state.setProperty (screenshotFooterProp, screenshotFooter.load(), nullptr);
 
@@ -614,6 +726,20 @@ void StuProcessor::setStateInformation (const void* data, int sizeInBytes)
     screenshotDouble.store (static_cast<int> (state.getProperty (screenshotScaleProp, 1)) == 2);
     screenshotFooter.store (static_cast<bool> (state.getProperty (screenshotFooterProp, true)));
     bus.store (static_cast<bool> (state.getProperty (busProp, false)));
+
+    {
+        ReplaySettings r;
+        r.historySeconds = juce::jlimit (history::HistoryRecorder::minSeconds, history::HistoryRecorder::maxSeconds,
+                                         static_cast<int> (state.getProperty (historySecondsProp, history::HistoryRecorder::defaultSeconds)));
+        r.motion = juce::jlimit (0.0f, 1.0f, static_cast<float> (state.getProperty (stageMotionProp, 0.0f)));
+        r.freezeOnStop = static_cast<bool> (state.getProperty (freezeOnStopProp, false));
+        motion.store (r.motion);
+        freezeOnStop.store (r.freezeOnStop);
+
+        // The buffer itself is resized on the message thread (the timer), never here:
+        // a DAW may load the state from another thread.
+        historySeconds.store (r.historySeconds);
+    }
 
     {
         StageState st;

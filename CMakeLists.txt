@@ -11,7 +11,7 @@
 
 cmake_minimum_required(VERSION 3.22)
 
-project(StuStuStudio VERSION 1.1.0 LANGUAGES C CXX)
+project(StuStuStudio VERSION 1.2.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -79,6 +79,8 @@ set(STU_PLUGIN_SOURCES
     Source/Shared/Link/TrackLink.cpp
     Source/Shared/Link/LinkReader.cpp
     Source/Master/MasterView.cpp
+    Source/Master/History.cpp
+    Source/Master/ReplayBar.cpp
     Source/Master/MasterStrip.cpp
     Source/Master/ToolsBar.cpp
     Source/Master/SettingsPanel.cpp
@@ -126,6 +128,8 @@ if(STU_BUILD_TESTS)
         Tests/MixMeasurementTests.cpp
         Tests/StageTests.cpp
         Tests/MixToolsTests.cpp
+        Tests/HistoryTests.cpp
+        Source/Master/History.cpp
         Source/Master/Stage/StageModel.cpp
         Source/Shared/Meters/LevelAnalyzer.cpp
         Source/Shared/Link/SharedMemory.cpp
@@ -159,6 +163,7 @@ if(STU_BUILD_TESTS)
         Tests/PluginTestMain.cpp
         Tests/PluginTests.cpp
         Tests/ScreenshotTests.cpp
+        Tests/ReplayTests.cpp
         ${STU_PLUGIN_SOURCES})
 
     target_include_directories(StuStuStudioPluginTests PRIVATE Source)

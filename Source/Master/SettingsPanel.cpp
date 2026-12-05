@@ -63,6 +63,25 @@ SettingsPanel::SettingsPanel (StuProcessor& p) : processor (p)
     lowPowerButton.setTooltip ("Draws 30 times per second instead of 60, without glow and trails: "
                                "for slower computers or laptops on battery.");
 
+    historyBox.addItem ("Last 30 seconds", 30);
+    historyBox.addItem ("Last minute", 60);
+    historyBox.addItem ("Last 2 minutes", 120);
+    historyBox.addItem ("Last 5 minutes", 300);
+    historyBox.setTooltip ("How much Pause (P) can go back: the 3D view and the numbers are recorded continuously "
+                           "(only the display, never the audio). Longer uses more memory (5 minutes: about 50 MB). "
+                           "Changing it starts the recording again.");
+    motionSlider.setRange (0.0, 1.0, 0.01);
+    motionSlider.setColour (juce::Slider::trackColourId, Colours::accent);
+    motionSlider.setColour (juce::Slider::backgroundColourId, Colours::panelOutline);
+    motionSlider.setColour (juce::Slider::thumbColourId, Colours::text);
+    motionSlider.setTooltip ("Fast (left): spheres follow the sound exactly. Calm (right): their movement is smoothed, "
+                             "so the live view is easier to follow. The numbers always stay exact.");
+    freezeButton.setTooltip ("When you stop playback in your DAW, the last moment stays on screen (like pressing Pause). "
+                             "It goes live again when you play. Stu-Stu-Studio never starts or stops your DAW.");
+    historyBox.onChange = [this] { replayChanged(); };
+    motionSlider.onValueChange = [this] { replayChanged(); };
+    freezeButton.onClick = [this] { replayChanged(); };
+
     shotSizeBox.addItem ("Window resolution", 1);
     shotSizeBox.addItem ("2x (sharper for sharing)", 2);
     shotSizeBox.setTooltip ("Screenshot size. Window resolution = exactly the pixels you see (Windows display "
@@ -79,6 +98,7 @@ SettingsPanel::SettingsPanel (StuProcessor& p) : processor (p)
              { "Loudness target", &targetBox }, { "Target: level within", &levelTolBox },
              { "Target: pan within", &panTolBox }, { "Hold averages over", &holdBox },
              { {}, &trailsButton }, { {}, &lowPowerButton },
+             { "Pause can go back", &historyBox }, { "Motion:  Fast  /  Calm", &motionSlider }, { {}, &freezeButton },
              { "Screenshot size", &shotSizeBox }, { "Save screenshots to", &shotFolderButton }, { {}, &shotFooterButton } };
 
     for (auto* box : { &sourceBox, &depthModeBox, &spanBox, &levelTolBox, &panTolBox, &holdBox })
@@ -134,6 +154,37 @@ void SettingsPanel::setValues (const Values& v)
     lowPowerButton.setToggleState (v.lowPower, juce::dontSendNotification);
     syncTarget();
     syncScreenshot();
+    syncReplay();
+}
+
+void SettingsPanel::syncReplay()
+{
+    const auto r = processor.getReplaySettings();
+
+    if (historyBox.getSelectedId() != r.historySeconds && ! historyBox.isPopupActive())
+    {
+        // A value from an old or edited project that isn't in the list: the nearest choice.
+        int best = 60;
+        for (int choice : { 30, 60, 120, 300 })
+            if (std::abs (choice - r.historySeconds) < std::abs (best - r.historySeconds))
+                best = choice;
+
+        historyBox.setSelectedId (best, juce::dontSendNotification);
+    }
+
+    if (! motionSlider.isMouseButtonDown())
+        motionSlider.setValue (r.motion, juce::dontSendNotification);
+
+    freezeButton.setToggleState (r.freezeOnStop, juce::dontSendNotification);
+}
+
+void SettingsPanel::replayChanged()
+{
+    auto r = processor.getReplaySettings();
+    r.historySeconds = historyBox.getSelectedId() > 0 ? historyBox.getSelectedId() : r.historySeconds;
+    r.motion = (float) motionSlider.getValue();
+    r.freezeOnStop = freezeButton.getToggleState();
+    processor.setReplaySettings (r);
 }
 
 //==============================================================================
@@ -251,7 +302,7 @@ int SettingsPanel::layOut (int width, bool apply)
         auto& r = rows[i];
         juce::Rectangle<int> label, control;
 
-        if (i == 9)   // the screenshot rows start here: a little space before them
+        if (i == 9 || i == 12)   // the pause rows, then the screenshot rows: a little space before them
             area.removeFromTop (gap * 2);
 
         if (r.label.isEmpty())

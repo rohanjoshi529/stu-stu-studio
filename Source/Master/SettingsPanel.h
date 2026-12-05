@@ -46,6 +46,8 @@ namespace stu
         void changed();
         void syncTarget();
         void syncScreenshot();
+        void syncReplay();
+        void replayChanged();
         void screenshotChanged();
         void showFolderMenu();
         void setFolder (const juce::String&);
@@ -59,7 +61,9 @@ namespace stu
         juce::ToggleButton trailsButton { "Trails (where spheres moved, 3 s)" },
                            lowPowerButton { "Low-power mode (30 fps, no glow or trails)" },
                            shotFooterButton { "Screenshot footer (name, date, loudness)" };
-        juce::ComboBox shotSizeBox;
+        juce::ComboBox shotSizeBox, historyBox;
+        juce::Slider motionSlider { juce::Slider::LinearHorizontal, juce::Slider::NoTextBox };
+        juce::ToggleButton freezeButton { "Freeze the display when the DAW stops" };
         juce::TextButton shotFolderButton;
         juce::SharedResourcePointer<sizing::LastSizeStore> lastSizes;
         std::unique_ptr<juce::FileChooser> folderChooser;

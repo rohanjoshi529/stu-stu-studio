@@ -42,6 +42,8 @@ MasterView::MasterView (StuProcessor& p)
 {
     tracks.reserve (2 * link::slotsPerChannel);
     shownTracks.reserve (2 * link::slotsPerChannel);
+    liveTracks.reserve (2 * link::slotsPerChannel);
+    liveShown.reserve (2 * link::slotsPerChannel);
     contributions.reserve (2 * link::slotsPerChannel);
     stageState = processor.getStageState();
     mixTools = processor.getMixTools();
@@ -53,6 +55,21 @@ MasterView::MasterView (StuProcessor& p)
     addAndMakeVisible (trackList);
     addAndMakeVisible (strip);
     addAndMakeVisible (*panelToggle);
+    addChildComponent (replayBar);
+
+    // Pause and slow motion (display only).
+    toolsBar.onPauseToggled = [this] { togglePause(); };
+    replayBar.onLive = [this] { goLive(); };
+    replayBar.onSpeed = [this] (int speed) { playReplay (speed); };
+    replayBar.onSeek = [this] (double ms) { seekReplay (ms); };
+    replayBar.onPlayPause = [this]
+    {
+        if (clock.state == history::ReplayState::playing)
+            togglePause();
+        else
+            playReplay (clock.speedIndex);
+    };
+    stage.setMotion (processor.getReplaySettings().motion);
 
     panelToggle->setTooltip ("Show or hide the track list");
     panelToggle->setMouseCursor (juce::MouseCursor::PointingHandCursor);
@@ -241,11 +258,40 @@ void MasterView::refresh()
     const int ch = processor.getChannel();
     auto& reader = processor.getLinkReader();
 
-    reader.collect (ch, now, tracks);
-    const auto m = processor.getMeters().read();
-    updateCoverage (m);
+    // Live: always measured, averaged (Hold) and recorded - also while the display is paused.
+    reader.collect (ch, now, liveTracks);
+    const auto liveMeters = processor.getMeters().read();
     updateHold (now);
+    const auto playhead = processor.getPlayhead();
+    auto& recording = processor.getHistory();
+
+    if (recording.isAllocated())
+    {
+        recording.record (now, liveTracks, mixTools.holdOn ? &liveShown : nullptr, liveMeters, playhead);
+        processor.noteFrameRecordedByView (now);
+    }
+
     processPendingApplies (now);
+    followTransport (playhead);
+
+    // Shown: the live values, or the paused / replayed moment.
+    if (! clock.isLive())
+        updateReplay (now);
+
+    if (clock.isLive())
+    {
+        tracks = liveTracks;
+        shownTracks = liveShown;
+        displayMeters = liveMeters;
+        displayPlayhead = playhead;
+        displayHeld = mixTools.holdOn;
+        lastLiveMs = now;
+    }
+
+    lastRefreshMs = now;
+    const auto& m = displayMeters;
+    updateCoverage (m);
+    stage.setMotion (processor.getReplaySettings().motion);
 
     // Side panel.
     trackList.setTracks (tracks, now);
@@ -270,7 +316,10 @@ void MasterView::refresh()
         if (now - p.appliedMs < tools::applyingShownMs)
             settings.applying.insert (id);
 
-    if (mixTools.holdOn)
+    if (! clock.isLive())
+        settings.replayBadge = replayText (true);
+
+    if (mixTools.holdOn && displayHeld)
     {
         settings.holdTag = "HOLD " + juce::String (tools::holdWindowName (mixTools.holdWindow));
 
@@ -281,15 +330,21 @@ void MasterView::refresh()
         }
     }
 
-    model.update (shownTracks, now, settings);
+    // The paused / replayed moment has its own stage memory (clip rings, trails), so going
+    // back in time never disturbs the live picture.
+    auto& stageModel = clock.isLive() ? model : replayModel;
+    stageModel.update (shownTracks, clock.isLive() ? now : (std::uint64_t) clock.positionMs, settings);
 
     mix::Coverage shown = coverage;
     shown.unaccounted = smoothedUnaccounted;
-    model.setBanner (mix::shouldWarnAboutCoverage (shown)
+    stageModel.setBanner (mix::shouldWarnAboutCoverage (shown)
                        ? "About " + juce::String (juce::roundToInt (smoothedUnaccounted * 100.0f))
                            + "% of your mix comes from tracks without Stu-Stu-Studio (approximate)"
                        : juce::String());
-    stage.setSnapshot (model.getSnapshot());
+    stage.setSnapshot (stageModel.getSnapshot());
+
+    if (! clock.isLive())
+        replayBar.update (recording, clock, replayText (false));
 
     // Master panel.
     strip.update (m, coverage, smoothedUnaccounted);
@@ -400,6 +455,15 @@ void MasterView::resized()
     toolsBar.setUiScale (s);
     toolsBar.setBounds (area.removeFromTop (ipx (30.0f)));
 
+    // Paused / replaying: the timeline strip under the stage (never on top of it).
+    replayBar.setVisible (! clock.isLive());
+
+    if (! clock.isLive())
+    {
+        replayBar.setUiScale (s);
+        replayBar.setBounds (area.removeFromBottom (juce::jmin (area.getHeight() / 3, ReplayBar::heightFor (s))));
+    }
+
     stage.setUiScale (s);
     stage.setBounds (area);
 }
@@ -462,6 +526,7 @@ void MasterView::updateToolsBar()
     st.monoOn = mixTools.monoFold;
     st.snapshots = (int) mixTools.snapshots.size();
     st.overlay = mixTools.overlay;
+    st.paused = ! clock.isLive();
 
     for (const auto& t : tracks)
         st.targets += mixTools.targets.count (stage::toTrackId (t.data.id)) > 0 ? 1 : 0;
@@ -478,6 +543,15 @@ const link::LinkedTrack* MasterView::findTrack (const stage::TrackId& id, bool s
     return nullptr;
 }
 
+const link::LinkedTrack* MasterView::findLive (const stage::TrackId& id) const
+{
+    for (const auto& t : liveTracks)
+        if (std::memcmp (t.data.id, id.data(), id.size()) == 0)
+            return &t;
+
+    return nullptr;
+}
+
 juce::String MasterView::trackName (const stage::TrackId& id) const
 {
     const auto* t = findTrack (id, false);
@@ -488,7 +562,7 @@ juce::String MasterView::trackName (const stage::TrackId& id) const
 // Hold: feed every track's averager, then show the averages instead of the live values.
 void MasterView::updateHold (std::uint64_t now)
 {
-    for (const auto& t : tracks)
+    for (const auto& t : liveTracks)
     {
         tools::HoldSample sample;
         sample.lufs = t.data.displayShortTermLufs;
@@ -502,14 +576,14 @@ void MasterView::updateHold (std::uint64_t now)
 
     // Forget tracks that have gone.
     for (auto it = holds.begin(); it != holds.end();)
-        it = findTrack (it->first, false) == nullptr ? holds.erase (it) : std::next (it);
+        it = findLive (it->first) == nullptr ? holds.erase (it) : std::next (it);
 
-    shownTracks = tracks;
+    liveShown = liveTracks;
 
     if (! mixTools.holdOn)
         return;
 
-    for (auto& t : shownTracks)
+    for (auto& t : liveShown)
     {
         const auto it = holds.find (stage::toTrackId (t.data.id));
 
@@ -639,8 +713,14 @@ void MasterView::setTargetFromCurrent (const stage::TrackId& id)
 
 void MasterView::applyTarget (const stage::TrackId& id)
 {
+    if (! clock.isLive())
+    {
+        toolsBar.showStatus ("Go back to LIVE (L) to apply targets: the paused picture is from the past", true);
+        return;
+    }
+
     const auto target = mixTools.targets.find (id);
-    const auto* live = findTrack (id, false);
+    const auto* live = findLive (id);
     const auto* shown = findTrack (id, true);
 
     if (target == mixTools.targets.end() || live == nullptr || shown == nullptr)
@@ -682,11 +762,17 @@ void MasterView::applyTarget (const stage::TrackId& id)
 
 void MasterView::applyAllTargets()
 {
+    if (! clock.isLive())
+    {
+        toolsBar.showStatus ("Go back to LIVE (L) to apply targets: the paused picture is from the past", true);
+        return;
+    }
+
     int applied = 0;
 
     for (const auto& [id, target] : mixTools.targets)
     {
-        const auto* t = findTrack (id, false);
+        const auto* t = findLive (id);
 
         if (t == nullptr || t->stale)
             continue;
@@ -707,7 +793,7 @@ void MasterView::processPendingApplies (std::uint64_t now)
     {
         auto& p = it->second;
         const auto target = mixTools.targets.find (it->first);
-        const auto* t = findTrack (it->first, false);
+        const auto* t = findLive (it->first);
 
         if (target == mixTools.targets.end() || t == nullptr)
         {
@@ -1052,6 +1138,34 @@ bool MasterView::handleShortcut (tools::Shortcut shortcut)
             return true;
         }
 
+        case Shortcut::pause:   togglePause(); return true;
+
+        case Shortcut::live:
+            if (clock.isLive())
+                toolsBar.showStatus ("Already live");
+            else
+                goLive();
+            return true;
+
+        case Shortcut::slower:
+            if (clock.isLive())
+            {
+                pauseDisplay();
+                playReplay (1);
+            }
+            else
+            {
+                playReplay (clock.state == history::ReplayState::playing ? clock.speedIndex + 1 : clock.speedIndex);
+            }
+            return true;
+
+        case Shortcut::faster:
+            if (clock.isLive())
+                toolsBar.showStatus ("Already live (real time)");
+            else
+                playReplay (clock.state == history::ReplayState::playing ? clock.speedIndex - 1 : clock.speedIndex);
+            return true;
+
         case Shortcut::fitToScreen:   // fit, help and screenshot: handled by the editor
         case Shortcut::help:
         case Shortcut::screenshot:
@@ -1059,5 +1173,158 @@ bool MasterView::handleShortcut (tools::Shortcut shortcut)
         default:
             return false;
     }
+}
+
+//==============================================================================
+// Pause and slow motion. Only what is SHOWN goes back in time: the audio passes through
+// untouched, measuring and recording carry on, and the DAW's transport is never touched.
+//==============================================================================
+void MasterView::pauseDisplay()
+{
+    if (! clock.isLive())
+        return;
+
+    // Freeze exactly the picture on screen: the values just shown, and the stage's own memory
+    // (clip rings, trails) at that moment.
+    clock.pause ((double) lastLiveMs);
+    replayModel = model;
+    replayNeedsRead = false;
+    updateToolsBar();
+    resized();
+    toolsBar.showStatus ("Paused - the music keeps playing. Drag the timeline, or play it slowly; LIVE (L) returns");
+}
+
+void MasterView::goLive()
+{
+    if (clock.isLive())
+        return;
+
+    clock.goLive();
+    replayNeedsRead = false;
+    updateToolsBar();
+    resized();
+    toolsBar.showStatus ("Live");
+}
+
+void MasterView::togglePause()
+{
+    if (clock.isLive())
+        pauseDisplay();
+    else if (clock.state == history::ReplayState::playing)
+        clock.state = history::ReplayState::paused;   // stop the replay on the moment shown
+    else
+        goLive();
+
+    updateToolsBar();
+}
+
+void MasterView::playReplay (int speedIndex)
+{
+    if (clock.isLive())
+        pauseDisplay();
+
+    clock.play (speedIndex);
+    replayNeedsRead = true;
+    updateToolsBar();
+    toolsBar.showStatus ("Replay at " + juce::String (clock.speed(), clock.speed() < 0.2f ? 1 : 2).trimCharactersAtEnd ("0").trimCharactersAtEnd (".")
+                         + "x speed ([ slower, ] faster, L live)");
+}
+
+void MasterView::seekReplay (double timeMs)
+{
+    if (clock.isLive())
+        pauseDisplay();
+
+    const auto& recording = processor.getHistory();
+    clock.seek (timeMs, (double) recording.getOldestTimeMs(), (double) recording.getNewestTimeMs());
+    replayModel.reset();   // another moment: its clip rings and trails start afresh
+    replayNeedsRead = true;
+    updateToolsBar();
+}
+
+void MasterView::updateReplay (std::uint64_t now)
+{
+    const auto& recording = processor.getHistory();
+
+    if (recording.isEmpty())
+        return;
+
+    const double realMs = lastRefreshMs > 0 ? (double) (now - lastRefreshMs) : 0.0;
+
+    if (clock.advance (realMs, (double) recording.getOldestTimeMs(), (double) recording.getNewestTimeMs()))
+    {
+        // The replay caught up with the present.
+        updateToolsBar();
+        resized();
+        toolsBar.showStatus ("The replay reached now: live again");
+        return;
+    }
+
+    if (clock.state == history::ReplayState::playing || replayNeedsRead)
+    {
+        if (recording.readAt (clock.positionMs, tracks, shownTracks, displayMeters, displayPlayhead))
+            displayHeld = recording.getFrame (recording.findFrame (clock.positionMs)).held;
+
+        replayNeedsRead = false;
+    }
+}
+
+void MasterView::followTransport (const history::Playhead& playhead)
+{
+    // "Freeze when the DAW stops": keep the last moment on screen, go live again on play.
+    const bool playing = playhead.valid && playhead.playing;
+
+    if (processor.getReplaySettings().freezeOnStop)
+    {
+        if (clock.isLive() && transportWasPlaying && ! playing)
+        {
+            pauseDisplay();
+            clock.autoPaused = true;
+            toolsBar.showStatus ("The DAW stopped: the last moment stays on screen (it goes live again when you play)");
+        }
+        else if (clock.autoPaused && clock.state == history::ReplayState::paused && playing)
+        {
+            goLive();
+        }
+    }
+
+    transportWasPlaying = playing;
+}
+
+juce::String MasterView::replayText (bool forBadge) const
+{
+    if (clock.isLive())
+        return {};
+
+    const auto& recording = processor.getHistory();
+    const auto dot = juce::String::fromUTF8 ("  \xc2\xb7  ");
+    juce::StringArray parts;
+
+    if (forBadge)
+        parts.add (clock.state == history::ReplayState::playing
+                     ? "REPLAY " + juce::String (clock.speed(), 2).trimCharactersAtEnd ("0").trimCharactersAtEnd (".") + "x"
+                     : juce::String ("PAUSED"));
+
+    if (displayPlayhead.valid && displayPlayhead.hasBars)
+        parts.add ("Bar " + juce::String (displayPlayhead.bar) + " beat " + juce::String ((int) std::floor (displayPlayhead.beat)));
+
+    if (! forBadge && displayPlayhead.valid)
+    {
+        const int tenths = juce::roundToInt (juce::jmax (0.0, displayPlayhead.seconds) * 10.0);
+        parts.add ("DAW time " + juce::String (tenths / 600) + ":" + juce::String ((tenths / 10) % 60).paddedLeft ('0', 2)
+                   + "." + juce::String (tenths % 10));
+    }
+
+    if (! recording.isEmpty())
+        parts.add (history::describeAgo (juce::jmax (0.0, (double) recording.getNewestTimeMs() - clock.positionMs)));
+
+    return parts.joinIntoString (dot);
+}
+
+bool MasterView::getShownMasterReadings (MeterValues& m, juce::String& note)
+{
+    m = displayMeters;
+    note = replayText (true);
+    return true;
 }
 }

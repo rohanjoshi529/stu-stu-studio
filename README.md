@@ -23,7 +23,7 @@ Guide: [How to mix with Stu-Stu-Studio](packaging/How-to-mix-with-Stu-Stu-Studio
 Version 1.0: Track and Master modes, loudness/peak/pan/width measurements (EBU R128,
 true peak, LRA), the 3D stage, targets, Hold, snapshots, mono fold, pan crowding,
 settings, help, Windows installer. Version 1.1.0 adds screenshots in Master mode
-(camera button or C: PNG in Pictures\\Stu-Stu-Studio, copied to the clipboard, optional 2x and footer). Manual test list per DAW: [TESTING-CHECKLIST.md](TESTING-CHECKLIST.md).
+(camera button or C: PNG in Pictures\\Stu-Stu-Studio, copied to the clipboard, optional 2x and footer). Version 1.2.0 adds pause, a timeline of the last minutes and slow-motion replay of the display (P, [ ], L) plus a calmer "Motion" setting - the audio and the DAW are never touched. Manual test list per DAW: [TESTING-CHECKLIST.md](TESTING-CHECKLIST.md).
 
 ## Licence
 Free software under the **GNU Affero General Public License v3** ([LICENSE](LICENSE)).

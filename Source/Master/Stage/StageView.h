@@ -3,6 +3,7 @@
 #include <juce_opengl/juce_opengl.h>
 #include "StageRenderer.h"
 #include "Shared/Screenshot.h"
+#include "Master/History.h"
 
 namespace stu::stage
 {
@@ -44,6 +45,11 @@ namespace stu::stage
         void setOptions (const Options&);
         bool isLowPower() const noexcept   { return lowPower; }
         void setPaused (bool shouldPause);   // e.g. while the About box covers the window
+        /** Calm motion (1.2): 0 = Fast (spheres follow the numbers exactly, as before) .. 1 = Calm
+            (extra smoothing of the spheres' movement). Only the drawing; the numbers stay exact. */
+        void setMotion (float calmAmount);
+        /** Tests: the latest snapshot handed to the view. */
+        StageSnapshot getSnapshotForTests()   { const juce::ScopedLock sl (lock); return shared; }
 
         std::function<void (CameraPreset)> onCameraPresetChosen;
         std::function<void()> onTrailsToggled, onDepthModeToggled, onFpsToggled;
@@ -129,8 +135,16 @@ namespace stu::stage
         double flashStartMs = -1.0e9;
         juce::String problem;
 
+        float motionTau = 0.0f;       // seconds (0 = no extra smoothing)
+
         // OpenGL thread only.
         StageSnapshot drawn;
+        const StageSnapshot& calmed (float dt, float tau);   // `drawn` with smoothed sphere movement
+        struct CalmState { Vec3 position; float radius = 0, stretch = 1, column = 0, peak = 0; };
+        StageSnapshot calm;
+        std::uint64_t calmSerial = 0;
+        std::map<TrackId, CalmState> calmStates;
+        const StageSnapshot* lastRendered = nullptr;
         double lastFrameMs = 0, fpsWindowStartMs = 0;
         int framesInWindow = 0;
         juce::String fpsText;

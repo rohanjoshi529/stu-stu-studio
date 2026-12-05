@@ -8,6 +8,8 @@
 #include "ToolsBar.h"
 #include "SettingsPanel.h"
 #include "MixTools.h"
+#include "History.h"
+#include "ReplayBar.h"
 #include "Stage/StageView.h"
 
 namespace stu
@@ -32,12 +34,24 @@ namespace stu
         void setCoveredByOverlay (bool covered) override   { stage.setPaused (covered); stage.setVisible (! covered); }
         bool handleShortcut (tools::Shortcut) override;
         stage::StageView* getStageForScreenshot() override   { return &stage; }
+        bool getShownMasterReadings (MeterValues&, juce::String& note) override;
 
         static constexpr int autoCollapseWidth = 900;
 
         // For tests / screenshots.
         stage::StageView& getStage() noexcept   { return stage; }
         ToolsBar& getToolsBar() noexcept        { return toolsBar; }
+        ReplayBar& getReplayBar() noexcept      { return replayBar; }
+        const history::ReplayClock& getReplayClock() const noexcept   { return clock; }
+        const std::vector<link::LinkedTrack>& getShownTracks() const noexcept   { return shownTracks; }
+        const MeterValues& getShownMeters() const noexcept   { return displayMeters; }
+        void refreshForTests()                   { refresh(); }
+
+        // Pause and slow motion (display only; the audio and the DAW are never touched).
+        void pauseDisplay();
+        void goLive();
+        void playReplay (int speedIndex);
+        void seekReplay (double timeMs);
         void setTargetForTesting (const stage::TrackId& id, tools::Target t)   { mixTools.targets[id] = t; saveTools(); }
         void saveSnapshotForTesting (const juce::String& name)                 { saveSnapshot (name); }
         void applyTarget (const stage::TrackId&);
@@ -74,6 +88,13 @@ namespace stu
         juce::String trackName (const stage::TrackId&) const;
         void updateToolsBar();
 
+        // Pause and slow motion
+        void togglePause();
+        void updateReplay (std::uint64_t now);
+        void followTransport (const history::Playhead&);
+        juce::String replayText (bool forBadge) const;
+        const link::LinkedTrack* findLive (const stage::TrackId&) const;
+
         StuProcessor& processor;
         stage::StageView stage;
         stage::StageModel model;
@@ -91,8 +112,21 @@ namespace stu
         bool hasHighlight = false;
         stage::TrackId highlighted {};
 
+        // What is SHOWN (live, or the paused / replayed moment) ...
         std::vector<link::LinkedTrack> tracks;
         std::vector<link::LinkedTrack> shownTracks;   // `tracks` with Hold's averages (when Hold is on)
+        MeterValues displayMeters;
+        history::Playhead displayPlayhead;
+        bool displayHeld = false;
+        // ... and what is live (always measured and recorded, also while paused).
+        std::vector<link::LinkedTrack> liveTracks, liveShown;
+
+        ReplayBar replayBar;
+        history::ReplayClock clock;
+        stage::StageModel replayModel;      // the stage while not live (its own clip rings / trails)
+        bool replayNeedsRead = false;       // read the history again (after a jump / while playing)
+        std::uint64_t lastRefreshMs = 0, lastLiveMs = 0;
+        bool transportWasPlaying = false;
 
         tools::MixToolsState mixTools;
         std::map<stage::TrackId, tools::HoldAverager> holds;

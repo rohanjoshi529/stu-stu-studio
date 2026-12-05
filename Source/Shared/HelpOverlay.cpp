@@ -56,6 +56,12 @@ std::vector<std::pair<juce::String, juce::String>> HelpOverlay::sectionsFor (Plu
         { "Hold (H)",
           "Averages each track's level and pan over the last 5 s, the last 30 s, or since you reset it, so the picture "
           "stands still long enough to decide. Choose the time with the button next to Hold." },
+        { "Pause and slow motion (P)",
+          "Pause (P, or the Pause button above the 3D view) freezes the picture and every number on one moment while "
+          "the music keeps playing - only the display stops, never the audio or your DAW. A strip appears under the 3D "
+          "view with the last minute of your mix (bar numbers when the DAW is playing): drag it to any moment to look at "
+          "a single hit or section. Play it back at 1x, 0.5x, 0.25x or 0.1x ([ slower, ] faster) - the spheres move "
+          "smoothly even when slowed down. LIVE (L) goes back to real time at once." },
         { "Snapshots (S)",
           "Saves where every track is, with a name (\"Verse\", \"Chorus\"). Tick one in the Snapshots menu to see it as "
           "thin outlines over the live picture, joined to where each track is now." },
@@ -75,7 +81,9 @@ std::vector<std::pair<juce::String, juce::String>> HelpOverlay::sectionsFor (Plu
         { "Settings tab (side panel)",
           "What decides front / back (loudness, RMS or peak), relative or absolute, how far the stage reaches, the "
           "loudness target, how close counts as on target, Hold's time, trails, Low power (30 frames per second, "
-          "no glow, no trails) for slower computers or laptops on battery, and the screenshot size, footer and folder. The 3D view stops drawing completely while "
+          "no glow, no trails) for slower computers or laptops on battery, how far Pause can go back (up to 5 minutes), "
+          "Motion (Fast to Calm: calmer sphere movement that is easier to follow; the numbers stay exact), freezing the "
+          "display when the DAW stops, and the screenshot size, footer and folder. The 3D view stops drawing completely while "
           "its window is closed." },
         { "Screenshots (C)",
           "The camera button in the header (or C) saves exactly what you see - the 3D view and everything around it - "
@@ -85,7 +93,7 @@ std::vector<std::pair<juce::String, juce::String>> HelpOverlay::sectionsFor (Plu
           "date, integrated loudness (LUFS) and true peak, and another folder." },
         { "Keys",
           "After clicking in the window: 1 / 2 / 3 views, T target, H hold, S snapshot, M mono fold, C screenshot, "
-          "F fit to screen, ? help. Anything else (Space, Ctrl+S, ...) goes to your DAW as usual." },
+          "P pause, L live, [ / ] slower / faster replay, F fit to screen, ? help. Anything else (Space, Ctrl+S, ...) goes to your DAW as usual." },
     };
 }
 

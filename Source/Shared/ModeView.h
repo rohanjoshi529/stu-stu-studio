@@ -2,6 +2,7 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "Master/MixTools.h"
+#include "Shared/Meters/MeterReadings.h"
 
 namespace stu::stage { class StageView; }
 
@@ -32,6 +33,10 @@ namespace stu
 
         /** Screenshots: the OpenGL 3D view to read back (nullptr = this mode has none). */
         virtual stage::StageView* getStageForScreenshot() { return nullptr; }
+
+        /** Screenshots: the Master readings on screen (paused / replayed ones while not live) and a
+            note for the footer (e.g. "Replay: bar 17"). False = use the live readings. */
+        virtual bool getShownMasterReadings (MeterValues&, juce::String& note) { juce::ignoreUnused (note); return false; }
 
     protected:
         /** A base size (at the default window size) multiplied by the UI scale. */

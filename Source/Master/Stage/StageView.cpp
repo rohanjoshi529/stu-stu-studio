@@ -92,6 +92,12 @@ void StageView::setOptions (const Options& o)
     layOutButtons();
 }
 
+void StageView::setMotion (float calmAmount)
+{
+    const juce::ScopedLock sl (lock);
+    motionTau = history::motionTimeConstant (calmAmount);
+}
+
 void StageView::setPaused (bool shouldPause)
 {
     paused = shouldPause;
@@ -670,6 +676,7 @@ void StageView::renderOpenGL()
     lastFrameMs = nowMs;
 
     FrameInfo frame;
+    float tau = 0.0f;
     std::function<void (juce::Image)> capture;
     std::function<void (shot::GLPixels)> screenshot;
     float factor = 1.0f;
@@ -691,6 +698,7 @@ void StageView::renderOpenGL()
             frame.fpsText = fpsText;
 
         frame.lowPower = lowPowerFrame;
+        tau = motionTau;
 
         capture = std::move (captureCallback);
         captureCallback = nullptr;
@@ -704,7 +712,8 @@ void StageView::renderOpenGL()
     }
 
     frame.renderScale = (float) context.getRenderingScale();
-    renderer.render (context, drawn, frame);
+    lastRendered = tau > 0.0f ? &calmed (dt, tau) : &drawn;
+    renderer.render (context, *lastRendered, frame);
 
     // Frames per second (shown when "fps" is switched on).
     ++framesInWindow;
@@ -751,6 +760,55 @@ void StageView::renderOpenGL()
     }
 }
 
+const StageSnapshot& StageView::calmed (float dt, float tau)
+{
+    // OpenGL thread. A copy of the latest snapshot whose spheres glide towards where the
+    // numbers put them; everything drawn from a sphere's position (labels, target lines) follows.
+    if (calmSerial != drawn.serial || calm.tracks.size() != drawn.tracks.size())
+    {
+        calm = drawn;
+        calmSerial = drawn.serial;
+
+        for (auto it = calmStates.begin(); it != calmStates.end();)
+        {
+            const bool present = std::any_of (drawn.tracks.begin(), drawn.tracks.end(), [&] (const StageTrack& t) { return t.id == it->first; });
+            it = present ? std::next (it) : calmStates.erase (it);
+        }
+    }
+
+    const float k = history::smoothingStep (dt, tau);
+
+    for (size_t i = 0; i < calm.tracks.size() && i < drawn.tracks.size(); ++i)
+    {
+        const auto& target = drawn.tracks[i];
+        auto& out = calm.tracks[i];
+        auto [it, isNew] = calmStates.try_emplace (target.id);
+        auto& st = it->second;
+
+        if (isNew)
+            st = { target.position, target.radius, target.stretch, target.columnHeight, target.peakHoldHeight };
+
+        st.position = st.position + (target.position - st.position) * k;
+        st.radius += (target.radius - st.radius) * k;
+        st.stretch += (target.stretch - st.stretch) * k;
+        st.column += (target.columnHeight - st.column) * k;
+        st.peak += (target.peakHoldHeight - st.peak) * k;
+
+        out.position = st.position;
+        out.radius = st.radius;
+        out.stretch = st.stretch;
+        out.columnHeight = st.column;
+        out.peakHoldHeight = st.peak;
+    }
+
+    for (auto& ghost : calm.ghosts)
+        for (const auto& t : calm.tracks)
+            if (t.id == ghost.id)
+                ghost.currentPosition = t.position;
+
+    return calm;
+}
+
 shot::GLPixels StageView::readScreenshotPixels (const FrameInfo& frame, float factor)
 {
     // OpenGL thread. The frame was just drawn into the window's buffer: read it as is (1x),
@@ -790,7 +848,7 @@ shot::GLPixels StageView::readScreenshotPixels (const FrameInfo& frame, float fa
             {
                 offscreen.makeCurrentRenderingTarget();
                 big.targetFrameBuffer = offscreen.getFrameBufferID();
-                renderer.render (context, drawn, big);
+                renderer.render (context, lastRendered != nullptr ? *lastRendered : drawn, big);
                 offscreen.makeCurrentRenderingTarget();   // the 2D text pass may have changed the binding
                 auto px = readBound (w2, h2);
                 offscreen.releaseAsRenderingTarget();

@@ -421,8 +421,12 @@ void StuEditor::finishScreenshot (shot::GLPixels stagePixels, int generation)
                                                                juce::roundToInt (r.getRight()), juce::roundToInt (r.getBottom()));
     }
 
-    const auto meters = processor.getMeters().read();
+    // The readings on screen (the paused / replayed moment while not live).
+    MeterValues shownMeters;
+    juce::String note;
+    const auto meters = body->getShownMasterReadings (shownMeters, note) ? shownMeters : processor.getMeters().read();
     shot::FooterInfo info;
+    info.note = note;
     info.time = juce::Time::getCurrentTime();
     info.integratedLufs = meters.integratedLufs;
     info.truePeakDb = meters.truePeakMaxDb;

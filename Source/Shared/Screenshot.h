@@ -29,6 +29,7 @@ namespace stu::shot
     struct FooterInfo
     {
         juce::Time time;
+        juce::String note;                // e.g. "PAUSED · Bar 17 beat 3 · 12.4 s ago" (1.2; "" = live)
         float integratedLufs = -100.0f;   // the Master's integrated loudness (below -70 = not measured yet)
         float truePeakDb = -100.0f;       // the Master's highest true peak since Reset
     };

@@ -38,6 +38,7 @@ namespace stu::stage
         std::set<TrackId> applying;                  // targets just applied (loudness still catching up)
         const tools::Snapshot* overlay = nullptr;    // snapshot shown as ghost outlines (only used during update)
         juce::String holdTag;                        // e.g. "HOLD 5 s" ("" = live values)
+        juce::String replayBadge;                    // e.g. "PAUSED · Bar 17 · 12.4 s ago" ("" = live, added in 1.2)
     };
 
     struct TrailPoint
@@ -123,6 +124,7 @@ namespace stu::stage
         // Mixing tools
         bool monoFold = false;
         juce::String holdTag;
+        juce::String replayBadge;       // paused / replaying (drawn big, first in the tag row)
         juce::String overlayName;       // the snapshot shown as ghosts
         std::vector<GhostTrack> ghosts;
         std::vector<CrowdMark> crowds;
@@ -139,6 +141,8 @@ namespace stu::stage
 
         void update (const std::vector<link::LinkedTrack>& tracks, std::uint64_t nowMs, const StageSettings&);
         void setBanner (const juce::String& text)    { snapshot.banner = text; }
+        /** Forgets clip timers and trails (replay: after jumping to another moment). */
+        void reset()                                 { memory.clear(); lastUpdateMs = 0; }
 
         const StageSnapshot& getSnapshot() const noexcept   { return snapshot; }
 

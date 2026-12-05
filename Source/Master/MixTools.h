@@ -428,7 +428,8 @@ namespace stu::tools
     // Keyboard shortcuts: only these plain keys; anything else goes back to the DAW.
     //==========================================================================
     enum class Shortcut { none, cameraFront, cameraTop, cameraFree, setTarget, hold, snapshot, monoFold, fitToScreen, help,
-                          screenshot };   // C (Master mode, added in 1.1)
+                          screenshot,     // C (Master mode, added in 1.1)
+                          pause, live, slower, faster };   // P, L, [, ] (Master mode, added in 1.2)
 
     /** `character` = the typed character. Any modifier key (Ctrl, Alt, Cmd, Shift) means
         "not ours", so the DAW's own shortcuts (Ctrl+S, Shift+M, ...) keep working. */
@@ -455,6 +456,10 @@ namespace stu::tools
             case 'm': case 'M': return Shortcut::monoFold;
             case 'f': case 'F': return Shortcut::fitToScreen;
             case 'c': case 'C': return Shortcut::screenshot;
+            case 'p': case 'P': return Shortcut::pause;
+            case 'l': case 'L': return Shortcut::live;
+            case '[': return Shortcut::slower;
+            case ']': return Shortcut::faster;
             default: return Shortcut::none;
         }
     }

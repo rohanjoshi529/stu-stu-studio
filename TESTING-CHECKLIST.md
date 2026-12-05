@@ -1,9 +1,9 @@
-# Stu-Stu-Studio 1.1 — manual test checklist (Windows)
+# Stu-Stu-Studio 1.2 — manual test checklist (Windows)
 
 Use this when trying a new build in a DAW. It takes about 15 minutes per DAW.
 Tick each box; if something fails, write down what you did and what you saw (a screenshot helps).
 
-**Before you start:** install with `Stu-Stu-Studio-1.1.0-Setup.exe` (or copy the `.vst3` folder into
+**Before you start:** install with `Stu-Stu-Studio-1.2.0-Setup.exe` (or copy the `.vst3` folder into
 `C:\Program Files\Common Files\VST3`), then rescan plug-ins (how: `README-INSTALL.txt`, section 2).
 Make a test project with **4 tracks**: drums (stereo), bass (mono), vocal (mono), synth pad (stereo), plus one
 **bus / group** that two of them feed into. Play a loop.
@@ -65,6 +65,18 @@ need to test them by hand.
 - [ ] Settings tab → Screenshot size **2x**: the picture is twice as wide and sharp (not blurry). Footer off: no strip at the bottom.
 - [ ] Settings tab → Save screenshots to → Choose another folder: the next picture goes there; "Use the default" goes back. A new project remembers the folder.
 - [ ] While taking screenshots during playback: no audio clicks, the window doesn't freeze.
+
+### A7c. Pause and slow motion (Master mode, new in 1.2)
+- [ ] Play the song in Waveform. Click in the Master window, press **P**: the spheres and all numbers freeze, an amber **PAUSED** badge appears, a strip appears under the 3D view. The music keeps playing and the DAW's playhead keeps moving.
+- [ ] Drag along the strip: the 3D view and the numbers jump to that moment; the strip shows bar numbers (e.g. 17, 18, 19) while Waveform is playing. The badge says e.g. "PAUSED · Bar 17 beat 3 · 12.4 s ago".
+- [ ] Click **0.25x**: the recording plays slowly and smoothly (no jumps). **[** goes slower, **]** faster (on some keyboards these need AltGr - the buttons do the same).
+- [ ] When the replay reaches "now" it goes back to live by itself. **L** or **LIVE** goes back to real time at once.
+- [ ] While paused, **Apply all** does nothing and explains why; the DAW's Space / Ctrl+S still work.
+- [ ] Settings → **Motion** towards Calm: the live spheres glide more slowly; the numbers in the track list still change right away.
+- [ ] Settings → **Freeze the display when the DAW stops** on: press Stop in Waveform → the last moment stays on screen with the PAUSED badge; press Play → live again.
+- [ ] Settings → Pause can go back **5 minutes**: after a few minutes you can drag back that far. Close and reopen the Master window: the history is still there.
+- [ ] While paused at an older moment, press **C**: the screenshot shows exactly the paused picture, and its footer numbers and note match it.
+- [ ] Pause and replay for a while during playback: no audio clicks, the audio is unchanged.
 
 ### A8. Performance (do this once, in your main DAW)
 - [ ] 64 tracks with Track mode + 1 Master, Master window open, **fps** button on: about 60 fps (Low power: about 30).

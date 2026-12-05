@@ -1,5 +1,5 @@
 ; Stu-Stu-Studio - Windows installer (Inno Setup 6). Built by the GitHub Actions workflow:
-;   ISCC /DAppVersion=1.1.0 /DDistDir=<folder with the packaged files> /DOutDir=<output folder> packaging\installer.iss
+;   ISCC /DAppVersion=1.2.0 /DDistDir=<folder with the packaged files> /DOutDir=<output folder> packaging\installer.iss
 ; Installs the VST3 into C:\Program Files\Common Files\VST3 (where every DAW looks), the
 ; stand-alone app, StuSim and the guide into Program Files\Stu-Stu-Studio, plus an uninstaller.
 

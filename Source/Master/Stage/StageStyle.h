@@ -58,6 +58,7 @@ namespace stu::stage
         juce::Colour monoBad       { 0xffff3b4e };  // loses more than 6 dB, or a phase problem
         juce::Colour tagBack       { 0xe0171c26 };
         juce::Colour holdTag       { 0xff7fe3ee };
+        juce::Colour replayBadge   { 0xffffb020 };  // PAUSED / REPLAY (1.2)
         juce::Colour weightLeft    { 0xff5aa9ff };
         juce::Colour weightRight   { 0xffff7a9c };
 

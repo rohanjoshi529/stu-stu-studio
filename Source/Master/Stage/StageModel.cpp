@@ -4,7 +4,8 @@ namespace stu::stage
 {
 void StageModel::update (const std::vector<link::LinkedTrack>& tracks, std::uint64_t nowMs, const StageSettings& settings)
 {
-    const float dt = lastUpdateMs == 0 ? 0.0f : (float) (nowMs - lastUpdateMs) * 0.001f;
+    // (Replay can show the same moment again: time never runs backwards here.)
+    const float dt = lastUpdateMs == 0 || nowMs < lastUpdateMs ? 0.0f : (float) (nowMs - lastUpdateMs) * 0.001f;
     lastUpdateMs = nowMs;
 
     auto& s = snapshot;
@@ -14,6 +15,7 @@ void StageModel::update (const std::vector<link::LinkedTrack>& tracks, std::uint
     s.trails = settings.trails;
     s.monoFold = settings.monoFold;
     s.holdTag = settings.holdTag;
+    s.replayBadge = settings.replayBadge;
     ++s.serial;
     const auto& g = s.geometry;
 
@@ -110,7 +112,7 @@ void StageModel::update (const std::vector<link::LinkedTrack>& tracks, std::uint
         st.position = { panToX (st.pan, g), st.columnHeight + st.radius, loudnessToZ (st.depthValue, s.range, g) };
 
         // Red ring: fully visible, then fades out over the last 0.3 s of its 2 s.
-        if (mem.lastClipMs > 0 && nowMs - mem.lastClipMs < clipHoldMs)
+        if (mem.lastClipMs > 0 && nowMs >= mem.lastClipMs && nowMs - mem.lastClipMs < clipHoldMs)
         {
             const float left = (float) (clipHoldMs - (nowMs - mem.lastClipMs)) * 0.001f;
             st.clipRing = std::min (1.0f, left / 0.3f);
@@ -125,7 +127,8 @@ void StageModel::update (const std::vector<link::LinkedTrack>& tracks, std::uint
             mem.trail.erase (std::remove_if (mem.trail.begin(), mem.trail.end(),
                                              [] (const TrailPoint& p) { return p.ageSeconds > trailSeconds; }),
                              mem.trail.end());
-            mem.trail.push_back ({ st.position, 0.0f });
+            if (dt > 0.0f || mem.trail.empty())   // paused: no new points (they would pile up)
+                mem.trail.push_back ({ st.position, 0.0f });
             st.trail = mem.trail;
         }
         else

@@ -40,7 +40,8 @@ juce::String footerDetails (const FooterInfo& info)
 
     return info.time.formatted ("%Y-%m-%d %H:%M:%S")
          + "   Integrated " + number (info.integratedLufs, -70.0f, "LUFS")
-         + "   True peak " + number (info.truePeakDb, -99.0f, "dBTP");
+         + "   True peak " + number (info.truePeakDb, -99.0f, "dBTP")
+         + (info.note.isNotEmpty() ? "   " + info.note : juce::String());
 }
 
 int footerHeightFor (float footerScale)
