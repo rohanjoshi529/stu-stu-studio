@@ -16,6 +16,16 @@ namespace
     const juce::Identifier colourProp   { "trackColour" };
     const juce::Identifier trackIdProp  { "trackId" };
     const juce::Identifier channelProp  { "linkChannel" };
+    const juce::Identifier busProp      { "isBus" };
+    const juce::Identifier targetProp   { "targetPreset" };
+    const juce::Identifier customProp   { "targetCustomLufs" };
+
+    juce::Identifier ceilingProp (mix::TargetPreset p)
+    {
+        // e.g. "ceilingStreaming"
+        return juce::Identifier ("ceiling" + juce::String (mix::presetStateName (p)).substring (0, 1).toUpperCase()
+                                           + juce::String (mix::presetStateName (p)).substring (1));
+    }
     constexpr int stateVersion = 1;
 
     juce::String volumeToText (float db, int)
@@ -299,7 +309,8 @@ void StuProcessor::publishTrack (std::uint64_t now)
 
     identityNow.name.copyToUTF8 (d.name, sizeof (d.name));
     d.colourARGB = identityNow.colour.getARGB();
-    d.flags = computeActivityFlags (now) | (meters.clipped ? link::flagClipped : 0u);
+    d.flags = computeActivityFlags (now) | (meters.clipped ? link::flagClipped : 0u)
+                                         | (bus.load() ? link::flagBus : 0u);
 
     d.shortTermLufs  = meters.shortTermLufs;
     d.momentaryLufs  = meters.momentaryLufs;
@@ -389,6 +400,40 @@ void StuProcessor::setChannel (int newChannel)
     sendChangeMessage();
 }
 
+void StuProcessor::stateChanged()
+{
+    updateHostDisplay (ChangeDetails().withNonParameterStateChanged (true));
+    sendChangeMessage();
+}
+
+void StuProcessor::setBus (bool shouldBeBus)
+{
+    if (bus.exchange (shouldBeBus) != shouldBeBus)
+        stateChanged();
+}
+
+void StuProcessor::setTargetPreset (mix::TargetPreset p)
+{
+    if (targetPreset.exchange ((int) p) != (int) p)
+        stateChanged();
+}
+
+void StuProcessor::setCustomTargetLufs (float lufs)
+{
+    lufs = juce::jlimit (mix::minTargetLufs, mix::maxTargetLufs, lufs);
+
+    if (! juce::exactlyEqual (customTargetLufs.exchange (lufs), lufs))
+        stateChanged();
+}
+
+void StuProcessor::setCeilingDbtp (float dbtp)
+{
+    dbtp = juce::jlimit (mix::minCeilingDbtp, mix::maxCeilingDbtp, dbtp);
+
+    if (! juce::exactlyEqual (ceilings[(size_t) targetPreset.load()].exchange (dbtp), dbtp))
+        stateChanged();
+}
+
 LinkStatus StuProcessor::getLinkStatus() const noexcept
 {
     LinkStatus s;
@@ -411,6 +456,12 @@ void StuProcessor::getStateInformation (juce::MemoryBlock& destData)
 
     state.setProperty (trackIdProp, getTrackId().toDashedString(), nullptr);
     state.setProperty (channelProp, channel.load(), nullptr);
+    state.setProperty (busProp, bus.load(), nullptr);
+    state.setProperty (targetProp, mix::presetStateName (getTargetPreset()), nullptr);
+    state.setProperty (customProp, customTargetLufs.load(), nullptr);
+
+    for (int i = 0; i < mix::numTargetPresets; ++i)
+        state.setProperty (ceilingProp (mix::presetFromIndex (i)), ceilings[(size_t) i].load(), nullptr);
 
     const auto id = getTrackIdentity();
     state.setProperty (nameProp, id.name, nullptr);
@@ -443,6 +494,25 @@ void StuProcessor::setStateInformation (const void* data, int sizeInBytes)
     masterHeight.store (readSize (masterHProp));
     mode.store (static_cast<int> (modeFromStateString (state.getProperty (modeProp, "track").toString())));
     channel.store (juce::jlimit (1, link::numChannels, static_cast<int> (state.getProperty (channelProp, 1))));
+    bus.store (static_cast<bool> (state.getProperty (busProp, false)));
+
+    {
+        const auto presetText = state.getProperty (targetProp, "streaming").toString();
+        int preset = 0;
+
+        for (int i = 0; i < mix::numTargetPresets; ++i)
+            if (presetText == mix::presetStateName (mix::presetFromIndex (i)))
+                preset = i;
+
+        targetPreset.store (preset);
+        customTargetLufs.store (juce::jlimit (mix::minTargetLufs, mix::maxTargetLufs,
+                                              static_cast<float> (state.getProperty (customProp, mix::defaultCustomLufs))));
+
+        for (int i = 0; i < mix::numTargetPresets; ++i)
+            ceilings[(size_t) i].store (juce::jlimit (mix::minCeilingDbtp, mix::maxCeilingDbtp,
+                                                      static_cast<float> (state.getProperty (ceilingProp (mix::presetFromIndex (i)),
+                                                                                             mix::defaultCeilingDbtp))));
+    }
 
     {
         // The DAW's own name/colour (if it sends them) always win over saved ones.

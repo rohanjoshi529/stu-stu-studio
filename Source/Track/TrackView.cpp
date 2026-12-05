@@ -35,6 +35,14 @@ TrackView::TrackView (StuProcessor& p) : processor (p)
     addAndMakeVisible (nameLabel);
     addAndMakeVisible (linkBadge);
 
+    busButton.setClickingTogglesState (true);
+    busButton.setColour (juce::TextButton::buttonOnColourId, Colours::accent2);
+    busButton.setColour (juce::TextButton::textColourOnId, Colours::background);
+    busButton.setTooltip ("Turn on if this is a bus (a submix or folder track that other tracks feed into). "
+                          "The Master then leaves it out of the coverage check, so nothing is counted twice.");
+    busButton.onClick = [this] { processor.setBus (busButton.getToggleState()); };
+    addAndMakeVisible (busButton);
+
     setUpKnob (volume, "Volume", ParamIDs::volume, 0.0);
     setUpKnob (pan,    "Pan",    ParamIDs::pan,    0.0);
 
@@ -56,6 +64,7 @@ TrackView::TrackView (StuProcessor& p) : processor (p)
     refreshIdentity();
     refreshMeters (true);
     refreshLinkStatus();
+    refreshBus();
     startTimerHz (refreshHz);
 }
 
@@ -90,6 +99,13 @@ void TrackView::timerCallback()
 
     refreshMeters (false);
     refreshLinkStatus();
+    refreshBus();
+}
+
+void TrackView::refreshBus()
+{
+    if (busButton.getToggleState() != processor.isBus())
+        busButton.setToggleState (processor.isBus(), juce::dontSendNotification);
 }
 
 void TrackView::refreshLinkStatus()
@@ -231,6 +247,9 @@ void TrackView::resized()
     swatch.setBounds (nameRow.removeFromLeft (nameRow.getHeight()).reduced (nameRow.getHeight() / 8));
     nameRow.removeFromLeft (gap / 2);
     linkBadge.setBounds (nameRow.removeFromRight (juce::jmin (ipx (150.0f), nameRow.getWidth() / 2)));
+    nameRow.removeFromRight (gap / 2);
+    busButton.setBounds (nameRow.removeFromRight (juce::jmax (30, ipx (40.0f))).reduced (0, nameRow.getHeight() / 10));
+    nameRow.removeFromRight (gap / 2);
     nameLabel.setFont (Theme::font ((float) nameRow.getHeight() * 0.68f, true));
     nameLabel.setBounds (nameRow);
     area.removeFromTop (gap);

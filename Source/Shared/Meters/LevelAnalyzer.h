@@ -4,12 +4,15 @@
 #include <atomic>
 #include "KWeighting.h"
 #include "MeterReadings.h"
+#include "TruePeak.h"
 
 namespace stu
 {
     /** Measures a stereo signal: peak (+hold) and RMS per channel, momentary /
         short-term / integrated loudness (ITU-R BS.1770-4, EBU R128 gating), pan
         position, stereo width, L/R correlation and clipping.
+        Optionally (Master mode) also: true peak (BS.1770-4 Annex 2, oversampled),
+        loudness range (EBU Tech 3342) and the overall left/right balance.
 
         How it stays light on CPU:
           - Per sample it only does a few multiply-adds and the two K-weighting
@@ -50,6 +53,12 @@ namespace stu
         void requestIntegratedReset() noexcept   { integratedResetRequested.store (true); }
         void requestPeakReset() noexcept         { peakResetRequested.store (true); }   // clip flag + peak hold
 
+        /** Switches the full-mix extras on or off: true peak (costs some CPU) and
+            loudness range. Only the Master uses them. Call from the audio thread
+            before process(); switching clears the true-peak values. */
+        void setFullMixAnalysis (bool shouldBeEnabled) noexcept;
+        bool isFullMixAnalysis() const noexcept   { return fullMixAnalysis; }
+
         const MeterReadings& getReadings() const noexcept   { return readings; }
 
         /** Values from the most recent update (audio thread / tests only). */
@@ -58,7 +67,7 @@ namespace stu
     private:
         struct Segment
         {
-            double kSum = 0.0;   // K-weighted sum of squares, both channels
+            double kL = 0.0, kR = 0.0;   // K-weighted sums of squares per channel
             double l2 = 0.0, r2 = 0.0, lr = 0.0;
         };
 
@@ -67,11 +76,28 @@ namespace stu
         static constexpr float histogramStepLu = 0.05f;
         static constexpr int histogramBins = 1600;       // -70 .. +10 LUFS
 
+    public:
+        /** Loudness range (EBU Tech 3342) from a histogram of short-term values. */
+        struct RangeHistogram
+        {
+            std::array<double, histogramBins> energy {};
+            std::array<std::uint32_t, histogramBins> count {};
+            double energyTotal = 0.0;
+            std::uint64_t blocks = 0;
+
+            void clear() noexcept;
+            void add (double meanSquare) noexcept;   // one short-term (3 s) value
+            float range() const noexcept;            // LU (0 until there is enough data)
+        };
+
+    private:
+
         void finishSegment() noexcept;
         void addGatingBlock (double meanSquare) noexcept;
         float computeIntegrated() const noexcept;
         void clearIntegrated() noexcept;
         void clearPeaks() noexcept;
+        void clearTruePeaks() noexcept;
 
         static float smooth (float current, float target, float up, float down) noexcept;
 
@@ -86,6 +112,12 @@ namespace stu
 
         Segment current;
         float currentPeak[2] { 0.0f, 0.0f };
+        float currentTruePeak[2] { 0.0f, 0.0f };
+        bool fullMixAnalysis = false;
+        int truePeakSettle = 0;   // samples to ignore after a reset (the interpolator still holds older audio)
+        int rangeSettle = 0;      // segments to wait after a reset until the 3 s window holds only new audio
+        TruePeakDetector truePeak[2];
+        RangeHistogram rangeHistogram;
         bool clippedSinceReset = false;
 
         std::array<Segment, ringSize> ring {};

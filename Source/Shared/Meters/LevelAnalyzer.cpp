@@ -45,6 +45,8 @@ void LevelAnalyzer::prepare (double newSampleRate) noexcept
 
     kLeft.prepare (sampleRate);
     kRight.prepare (sampleRate);
+    truePeak[0].prepare (sampleRate);
+    truePeak[1].prepare (sampleRate);
     reset();
 }
 
@@ -52,8 +54,11 @@ void LevelAnalyzer::reset() noexcept
 {
     kLeft.reset();
     kRight.reset();
+    truePeak[0].reset();
+    truePeak[1].reset();
     current = {};
     currentPeak[0] = currentPeak[1] = 0.0f;
+    currentTruePeak[0] = currentTruePeak[1] = 0.0f;
     segmentPosition = 0;
     ring.fill ({});
     writeIndex = 0;
@@ -75,6 +80,32 @@ void LevelAnalyzer::clearIntegrated() noexcept
     gatedEnergyTotal = 0.0;
     gatedBlockTotal = 0;
     values.integratedLufs = silence;
+
+    // The loudness-range and true-peak maximum belong to the same "since reset" measurement.
+    rangeHistogram.clear();
+    rangeSettle = shortTermSegments;
+    values.loudnessRange = 0.0f;
+    clearTruePeaks();
+}
+
+void LevelAnalyzer::clearTruePeaks() noexcept
+{
+    currentTruePeak[0] = currentTruePeak[1] = 0.0f;
+    truePeakSettle = TruePeakDetector::tapsPerPhase;
+    values.truePeakMaxDb = silence;
+}
+
+void LevelAnalyzer::setFullMixAnalysis (bool shouldBeEnabled) noexcept
+{
+    if (shouldBeEnabled == fullMixAnalysis)
+        return;
+
+    fullMixAnalysis = shouldBeEnabled;
+    truePeak[0].reset();
+    truePeak[1].reset();
+    currentTruePeak[0] = currentTruePeak[1] = 0.0f;
+    values.truePeakDb[0] = values.truePeakDb[1] = silence;
+    values.truePeakMaxDb = silence;
 }
 
 void LevelAnalyzer::clearPeaks() noexcept
@@ -116,8 +147,31 @@ void LevelAnalyzer::process (const float* left, const float* right, int numSampl
         const float* r = right + done;
 
         // Local copies so the compiler can keep everything in registers.
-        double kSum = current.kSum, l2 = current.l2, r2 = current.r2, lr = current.lr;
+        double kL = current.kL, kR = current.kR, l2 = current.l2, r2 = current.r2, lr = current.lr;
         float peakL = currentPeak[0], peakR = currentPeak[1];
+
+        if (fullMixAnalysis)
+        {
+            float tpL = currentTruePeak[0], tpR = currentTruePeak[1];
+
+            for (int i = 0; i < todo; ++i)
+            {
+                const float a = truePeak[0].processSample (l[i]);
+                const float b = truePeak[1].processSample (r[i]);
+
+                if (truePeakSettle > 0)
+                {
+                    --truePeakSettle;
+                    continue;
+                }
+
+                tpL = std::max (tpL, a);
+                tpR = std::max (tpR, b);
+            }
+
+            currentTruePeak[0] = tpL;
+            currentTruePeak[1] = tpR;
+        }
 
         for (int i = 0; i < todo; ++i)
         {
@@ -135,10 +189,11 @@ void LevelAnalyzer::process (const float* left, const float* right, int numSampl
 
             const double kx = kLeft.process (x);
             const double ky = kRight.process (y);
-            kSum += kx * kx + ky * ky;
+            kL += kx * kx;
+            kR += ky * ky;
         }
 
-        current.kSum = kSum; current.l2 = l2; current.r2 = r2; current.lr = lr;
+        current.kL = kL; current.kR = kR; current.l2 = l2; current.r2 = r2; current.lr = lr;
         currentPeak[0] = peakL; currentPeak[1] = peakR;
 
         done += todo;
@@ -193,6 +248,17 @@ void LevelAnalyzer::finishSegment() noexcept
 
     values.clipped = clippedSinceReset;
 
+    // --- True peak (dBTP) ------------------------------------------------------------
+    if (fullMixAnalysis)
+    {
+        for (int ch = 0; ch < 2; ++ch)
+        {
+            values.truePeakDb[ch] = amplitudeToDb (currentTruePeak[ch]);
+            values.truePeakMaxDb = std::max (values.truePeakMaxDb, values.truePeakDb[ch]);
+            currentTruePeak[ch] = 0.0f;
+        }
+    }
+
     // --- Window totals (one pass over the ring) ---------------------------------
     Segment rmsTotal, momentaryTotal, shortTermTotal;
     const int available = segmentsFilled;
@@ -201,10 +267,14 @@ void LevelAnalyzer::finishSegment() noexcept
     {
         const auto& s = ring[(size_t) ((writeIndex - 1 - j + ringSize) % ringSize)];
 
-        shortTermTotal.kSum += s.kSum;
+        shortTermTotal.kL += s.kL;
+        shortTermTotal.kR += s.kR;
 
         if (j < momentarySegments)
-            momentaryTotal.kSum += s.kSum;
+        {
+            momentaryTotal.kL += s.kL;
+            momentaryTotal.kR += s.kR;
+        }
 
         if (j < rmsSegments)
         {
@@ -219,9 +289,29 @@ void LevelAnalyzer::finishSegment() noexcept
     const int shortTermCount = std::min (available, shortTermSegments);
     const int rmsCount       = std::min (available, rmsSegments);
 
-    const double momentaryMeanSquare = momentaryTotal.kSum / (momentaryCount * len);
+    const double momentaryMeanSquare = (momentaryTotal.kL + momentaryTotal.kR) / (momentaryCount * len);
+    const double shortTermMeanSquare = (shortTermTotal.kL + shortTermTotal.kR) / (shortTermCount * len);
     values.momentaryLufs = meanSquareToLufs (momentaryMeanSquare);
-    values.shortTermLufs = meanSquareToLufs (shortTermTotal.kSum / (shortTermCount * len));
+    values.shortTermLufs = meanSquareToLufs (shortTermMeanSquare);
+
+    // --- Loudness range: a short-term value every 100 ms once the 3 s window is full
+    if (rangeSettle > 0)
+        --rangeSettle;
+
+    if (fullMixAnalysis && available >= shortTermSegments && rangeSettle == 0 && segmentCount % gateStepSegments == 0)
+    {
+        rangeHistogram.add (shortTermMeanSquare);
+        values.loudnessRange = rangeHistogram.range();
+    }
+
+    // --- Overall balance: right vs left loudness over the short-term window --------
+    if (shortTermMeanSquare > 1.0e-6)   // about -60 LUFS; below that keep the last value
+    {
+        constexpr double floor = 1.0e-12;
+        values.balanceDb = (float) std::clamp (10.0 * std::log10 (std::max (shortTermTotal.kR, floor)
+                                                                   / std::max (shortTermTotal.kL, floor)),
+                                               -60.0, 60.0);
+    }
 
     // --- Integrated loudness: a 400 ms gating block every 100 ms -----------------
     if (available >= momentarySegments && segmentCount % gateStepSegments == 0)
@@ -273,6 +363,7 @@ void LevelAnalyzer::finishSegment() noexcept
     values.displayPan           = smooth (values.displayPan,           values.pan,           panCoeff, panCoeff);
     values.displayWidth         = smooth (values.displayWidth,         values.width,         panCoeff, panCoeff);
     values.displayCorrelation   = smooth (values.displayCorrelation,   values.correlation,   panCoeff, panCoeff);
+    values.displayBalanceDb     = smooth (values.displayBalanceDb,     values.balanceDb,     panCoeff, panCoeff);
 
     ++values.sequence;
     readings.publish (values);
@@ -316,5 +407,74 @@ float LevelAnalyzer::computeIntegrated() const noexcept
     }
 
     return count > 0 ? meanSquareToLufs (energy / (double) count) : silence;
+}
+
+//==============================================================================
+void LevelAnalyzer::RangeHistogram::clear() noexcept
+{
+    energy.fill (0.0);
+    count.fill (0);
+    energyTotal = 0.0;
+    blocks = 0;
+}
+
+void LevelAnalyzer::RangeHistogram::add (double meanSquare) noexcept
+{
+    const float loudness = meanSquareToLufs (meanSquare);
+
+    if (loudness <= histogramMinLufs)   // absolute gate: -70 LUFS
+        return;
+
+    const int bin = std::clamp ((int) ((loudness - histogramMinLufs) / histogramStepLu), 0, histogramBins - 1);
+    energy[(size_t) bin] += meanSquare;
+    ++count[(size_t) bin];
+    energyTotal += meanSquare;
+    ++blocks;
+}
+
+float LevelAnalyzer::RangeHistogram::range() const noexcept
+{
+    if (blocks == 0)
+        return 0.0f;
+
+    // EBU Tech 3342: relative gate 20 LU below the (power) mean of the absolute-gated
+    // short-term values, then LRA = 95th percentile - 10th percentile of what is left.
+    const float relativeGate = meanSquareToLufs (energyTotal / (double) blocks) - 20.0f;
+    const int firstBin = std::clamp ((int) std::ceil ((relativeGate - histogramMinLufs) / histogramStepLu - 0.5f),
+                                     0, histogramBins);
+
+    std::uint64_t n = 0;
+
+    for (int b = firstBin; b < histogramBins; ++b)
+        n += count[(size_t) b];
+
+    if (n < 2)
+        return 0.0f;
+
+    const auto lowIndex  = (std::uint64_t) std::llround ((double) (n - 1) * 0.10);
+    const auto highIndex = (std::uint64_t) std::llround ((double) (n - 1) * 0.95);
+    float low = 0.0f, high = 0.0f;
+    bool lowFound = false;
+    std::uint64_t seen = 0;
+
+    for (int b = firstBin; b < histogramBins; ++b)
+    {
+        seen += count[(size_t) b];
+        const float centre = histogramMinLufs + ((float) b + 0.5f) * histogramStepLu;
+
+        if (! lowFound && seen > lowIndex)
+        {
+            low = centre;
+            lowFound = true;
+        }
+
+        if (seen > highIndex)
+        {
+            high = centre;
+            break;
+        }
+    }
+
+    return std::max (0.0f, high - low);
 }
 }

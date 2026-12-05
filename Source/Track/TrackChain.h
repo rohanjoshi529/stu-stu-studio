@@ -31,7 +31,8 @@ namespace stu
         /** volumeDb -60..+12, pan -1..+1 (call every block; cheap). */
         void setParameters (float volumeDb, float pan) noexcept   { gainPan.setTargets (volumeDb, pan); }
 
-        /** applyMix = true in Track mode (Volume/Pan active), false in Master mode. */
+        /** applyMix = true in Track mode (Volume/Pan active), false in Master mode
+            (which also switches on the full-mix measurements: true peak, LRA). */
         void process (juce::AudioBuffer<float>& buffer, bool applyMix) noexcept
         {
             const int numSamples = buffer.getNumSamples();
@@ -52,6 +53,7 @@ namespace stu
             }
 
             mixWasApplied = applyMix;
+            analyzer.setFullMixAnalysis (! applyMix);   // Master mode: true peak + loudness range
 
             const float* left  = buffer.getReadPointer (0);
             const float* right = numChannels > 1 && numOut > 1 ? buffer.getReadPointer (1) : left;

@@ -53,7 +53,7 @@ jobs:
         shell: bash
         run: cmake --build "$BUILD_DIR" --config Release --parallel
 
-      - name: Run unit tests (measurements, Volume/Pan, Track-Master link)
+      - name: Run unit tests (measurements, EBU loudness cases, Volume/Pan, Track-Master link)
         shell: bash
         run: ./build/StuStuStudioTests_artefacts/Release/StuStuStudioTests.exe
 

@@ -109,6 +109,7 @@ if(STU_BUILD_TESTS)
         Tests/TestMain.cpp
         Tests/TrackMeasurementTests.cpp
         Tests/LinkTests.cpp
+        Tests/MixMeasurementTests.cpp
         Source/Shared/Meters/LevelAnalyzer.cpp
         Source/Shared/Link/SharedMemory.cpp
         Source/Shared/Link/LinkHub.cpp

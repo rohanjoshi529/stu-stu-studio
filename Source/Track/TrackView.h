@@ -33,6 +33,7 @@ namespace stu
         void refreshIdentity();
         void refreshMeters (bool force);
         void refreshLinkStatus();
+        void refreshBus();
         void showColourMenu();
 
         void setUpKnob (Knob&, const juce::String& name, const juce::ParameterID&, double defaultValue);
@@ -44,6 +45,7 @@ namespace stu
         ColourSwatch swatch;
         juce::Label nameLabel;
         LinkBadge linkBadge;
+        juce::TextButton busButton { "Bus" };
         Knob volume, pan;
         Readout loudness { "Short-term" }, peak { "Peak" }, panReadout { "Pan" }, width { "Width" };
 

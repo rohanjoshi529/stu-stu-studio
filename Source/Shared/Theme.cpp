@@ -50,8 +50,14 @@ juce::Font Theme::getComboBoxFont (juce::ComboBox& box)
 juce::Font Theme::getLabelFont (juce::Label& label)
 {
     // Slider value boxes: size the text to the box.
-    if (dynamic_cast<juce::Slider*> (label.getParentComponent()) != nullptr)
+    if (auto* slider = dynamic_cast<juce::Slider*> (label.getParentComponent()))
+    {
+        // Bar sliders show their text across the whole bar: keep it at normal text size.
+        if (slider->getSliderStyle() == juce::Slider::LinearBar)
+            return font ((float) label.getHeight() * 0.5f);
+
         return font ((float) label.getHeight() * 0.72f);
+    }
 
     return label.getFont();
 }

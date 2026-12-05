@@ -4,6 +4,7 @@
 #include "PluginMode.h"
 #include "Track/TrackChain.h"
 #include "Link/LinkReader.h"
+#include "Master/MixAnalysis.h"
 
 namespace stu
 {
@@ -87,6 +88,21 @@ namespace stu
         void resetPeaksAndClip() noexcept                { chain.getAnalyzer().requestPeakReset(); }
         void resetIntegratedLoudness() noexcept          { chain.getAnalyzer().requestIntegratedReset(); }
 
+        //== Track mode: is this a bus (submix / folder track)? Saved in the state.
+        //   Buses are left out of the Master's coverage sum (no double counting).
+        bool isBus() const noexcept                      { return bus.load(); }
+        void setBus (bool shouldBeBus);                  // message thread
+
+        //== Master mode: loudness target (saved in the state) =======================
+        mix::TargetPreset getTargetPreset() const noexcept   { return mix::presetFromIndex (targetPreset.load()); }
+        void setTargetPreset (mix::TargetPreset);
+        float getCustomTargetLufs() const noexcept       { return customTargetLufs.load(); }
+        void setCustomTargetLufs (float lufs);
+        float getTargetLufs() const noexcept             { return mix::presetLufs (getTargetPreset(), getCustomTargetLufs()); }
+        /** True-peak ceiling (dBTP) of the current preset (each preset has its own). */
+        float getCeilingDbtp() const noexcept            { return ceilings[(size_t) targetPreset.load()].load(); }
+        void setCeilingDbtp (float dbtp);
+
         //== Track name and colour ==================================================
         void updateTrackProperties (const TrackProperties&) override;   // from the DAW
         TrackIdentity getTrackIdentity() const;
@@ -122,6 +138,12 @@ namespace stu
         TrackChain chain;
 
         std::atomic<int> channel { 1 };
+        std::atomic<bool> bus { false };
+        std::atomic<int> targetPreset { 0 };
+        std::atomic<float> customTargetLufs { mix::defaultCustomLufs };
+        std::array<std::atomic<float>, mix::numTargetPresets> ceilings { mix::defaultCeilingDbtp, mix::defaultCeilingDbtp,
+                                                                         mix::defaultCeilingDbtp, mix::defaultCeilingDbtp };
+        void stateChanged();
         link::TrackLink trackLink { link::LinkHub::get() };
         link::LinkReader linkReader { link::LinkHub::get() };
         juce::Uuid trackId;                 // guarded by identityLock

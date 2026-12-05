@@ -92,11 +92,37 @@ The plug-in is 64-bit VST3 for Windows. Nothing else needs installing.
   Each Track shows whether it can see a Master ("Master (same DAW)",
   "Master (shared mem)" or "No Master on Ch 1").
 
+  Bus button (Track mode, next to the name): turn it on for a bus - a
+  submix or folder track that other tracks feed into. The Master then
+  leaves it out of the coverage check, so nothing is counted twice.
+
   Master window: lists every connected track with its live numbers.
   Drag a track's Volume or Pan value up/down to change it on that track
   (hold Shift for fine steps, double-click to reset). Greyed-out rows have
   stopped updating, are bypassed, or get no audio. Tracks that are gone for
   10 seconds disappear from the list.
+
+  FULL MIX panel (the whole mix, measured on the master bus):
+    - Integrated: loudness since the start (or since Reset), in LUFS. This
+      is the number streaming services compare with their target.
+    - Short-term (last 3 s) and Momentary (last 0.4 s), in LUFS.
+    - Loudness range (LRA): how much the loudness varies, in LU.
+    - True peak (max): highest peak including peaks BETWEEN samples, in dBTP.
+      "OVER" means it went above your ceiling.
+    - Balance: how many dB louder one side is ("C" = even).
+    - Correlation (+1 mono, 0 unrelated, -1 phase problem) and Width.
+    - Reset: start measuring again (integrated, range, true peak).
+
+  TARGET panel: pick Streaming (-14 LUFS), Apple Music (-16), Loud / Club (-9)
+  or Custom (drag the Target value). Each has a true-peak Ceiling (default
+  -1.0 dBTP). It tells you how far off you are, e.g. "3.7 LU too loud: turn
+  down about 3.7 dB" and "True peak 0.4 dB over the -1.0 dBTP ceiling".
+
+  TRACKS & COVERAGE panel: compares the mix with the sum of all tracks that
+  have Stu-Stu-Studio. If a big part is missing it says "About X% of your mix
+  comes from tracks without Stu-Stu-Studio" - you probably forgot one.
+  This is an estimate: the same sound on two tracks, phase effects or
+  effects on the master bus can shift it.
 
   Window size:
   * Drag the bottom-right corner to resize.

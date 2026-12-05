@@ -22,6 +22,12 @@ namespace stu
         float width          = 0.0f;                     // 0 mono .. 1 fully wide
         float correlation    = 1.0f;                     // -1 .. +1
 
+        // Full-mix extras (only measured when true peak is enabled, i.e. Master mode)
+        float truePeakDb[2]  { silenceDb, silenceDb };   // highest true peak in the last 20 ms (dBTP)
+        float truePeakMaxDb  = silenceDb;                // highest true peak since reset, both channels
+        float loudnessRange  = 0.0f;                     // LRA in LU (EBU Tech 3342), since reset
+        float balanceDb      = 0.0f;                     // right minus left loudness over 3 s (K-weighted), dB
+
         // Smoothed for display (levels: attack ~50 ms, release ~300 ms)
         float displayPeakDb[2]     { silenceDb, silenceDb };
         float displayRmsDb[2]      { silenceDb, silenceDb };
@@ -30,6 +36,7 @@ namespace stu
         float displayPan           = 0.0f;
         float displayWidth         = 0.0f;
         float displayCorrelation   = 1.0f;
+        float displayBalanceDb     = 0.0f;
 
         bool clipped = false;          // a sample reached 0 dBFS or more (stays on until reset)
         std::uint32_t sequence = 0;    // goes up by one with every update
@@ -63,6 +70,12 @@ namespace stu
             store (displayPan, v.displayPan);
             store (displayWidth, v.displayWidth);
             store (displayCorrelation, v.displayCorrelation);
+            store (truePeakDb[0], v.truePeakDb[0]);
+            store (truePeakDb[1], v.truePeakDb[1]);
+            store (truePeakMaxDb, v.truePeakMaxDb);
+            store (loudnessRange, v.loudnessRange);
+            store (balanceDb, v.balanceDb);
+            store (displayBalanceDb, v.displayBalanceDb);
             clipped.store (v.clipped, std::memory_order_relaxed);
             sequence.store (v.sequence, std::memory_order_release);
         }
@@ -92,6 +105,12 @@ namespace stu
             v.displayPan           = load (displayPan);
             v.displayWidth         = load (displayWidth);
             v.displayCorrelation   = load (displayCorrelation);
+            v.truePeakDb[0]        = load (truePeakDb[0]);
+            v.truePeakDb[1]        = load (truePeakDb[1]);
+            v.truePeakMaxDb        = load (truePeakMaxDb);
+            v.loudnessRange        = load (loudnessRange);
+            v.balanceDb            = load (balanceDb);
+            v.displayBalanceDb     = load (displayBalanceDb);
             v.clipped              = clipped.load (std::memory_order_relaxed);
             return v;
         }
@@ -113,6 +132,9 @@ namespace stu
         AF pan { 0.0f }, width { 0.0f }, correlation { 1.0f };
         AF displayMomentaryLufs { MeterValues::silenceDb }, displayShortTermLufs { MeterValues::silenceDb };
         AF displayPan { 0.0f }, displayWidth { 0.0f }, displayCorrelation { 1.0f };
+        AF truePeakDb[2] { MeterValues::silenceDb, MeterValues::silenceDb };
+        AF truePeakMaxDb { MeterValues::silenceDb }, loudnessRange { 0.0f };
+        AF balanceDb { 0.0f }, displayBalanceDb { 0.0f };
         std::atomic<bool> clipped { false };
         std::atomic<std::uint32_t> sequence { 0 };
 

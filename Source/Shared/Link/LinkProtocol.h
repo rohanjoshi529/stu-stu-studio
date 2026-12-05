@@ -34,6 +34,7 @@ namespace stu::link
         flagBypassed   = 1u << 1,   // the DAW is bypassing the plug-in
         flagNoAudio    = 1u << 2,   // the DAW isn't processing the plug-in at all
         flagSimulated  = 1u << 3,   // published by StuSim
+        flagBus        = 1u << 4,   // the user marked this Track as a bus (submix / folder track)
     };
 
     /** Everything one Track publishes. Plain data, fixed size. */

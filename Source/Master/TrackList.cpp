@@ -299,6 +299,9 @@ void TrackList::paintRows (juce::Graphics& g)
         // Name (+ why it's greyed out)
         juce::String name = d.name[0] != 0 ? juce::String::fromUTF8 (d.name) : juce::String ("(unnamed track)");
 
+        if ((d.flags & link::flagBus) != 0)
+            name = "[Bus] " + name;
+
         if (t.stale)                                 name << "  - not responding";
         else if ((d.flags & link::flagBypassed) != 0) name << "  - bypassed";
         else if ((d.flags & link::flagNoAudio) != 0)  name << "  - no audio";

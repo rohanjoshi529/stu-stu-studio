@@ -81,8 +81,35 @@ track is mono in / stereo out) → Volume & Pan (Track mode only) → measure.
 - Channel 1–8 in both modes (header "Ch" box), saved as `linkChannel`.
 - Master: no update for 500 ms -> row greyed out; 10 s -> removed. Master writes a heartbeat
   per channel; Tracks show "Master (same DAW)" / "Master (shared mem)" / "No Master".
+- Flags in `TrackData::flags`: clipped, bypassed, no audio, simulated (StuSim), **bus**.
+  The layout is unchanged since v1 (new flags use spare bits).
 - Master mode currently shows the live track list (`Source/Master/TrackList.*`) — Volume/Pan
-  draggable — plus the full mix's own readouts and the connection status.
+  draggable, buses marked "[Bus]" — plus the full-mix panel, the target panel and the
+  "Tracks & coverage" panel (`Source/Master/MasterView.*`).
+
+## Master mode: full-mix measurements, targets, coverage
+- Master mode measures the mix with the same `LevelAnalyzer`, with `setFullMixAnalysis (true)`
+  (switched on by `TrackChain::process` when Volume/Pan are not applied, i.e. Master mode):
+  - **True peak** (dBTP) per ITU-R BS.1770-4 Annex 2 (`Source/Shared/Meters/TruePeak.h`):
+    4x oversampling at 44.1/48 kHz, 2x at 88.2/96, 1x at 176.4/192; Kaiser-windowed sinc,
+    24 taps per phase. Maximum since Reset (`truePeakMaxDb`); the first 24 samples after a
+    reset are ignored (the filter still holds older audio).
+  - **Loudness range** (LRA, EBU Tech 3342): a short-term value every 100 ms into a fixed
+    histogram; -70 LUFS absolute gate, -20 LU relative gate; LRA = 95th - 10th percentile.
+    After Reset it waits 3 s so only new audio counts.
+  - **Balance**: right minus left K-weighted energy over 3 s, in dB (held below ~-60 LUFS).
+  - Reset (button, or click Integrated / True peak) clears integrated, LRA, true-peak max, clip.
+- Pure logic in `Source/Master/MixAnalysis.h` (no JUCE, unit-tested):
+  - **Targets**: Streaming -14 LUFS, Apple Music -16, Loud/Club -9, Custom (-30..-5); each preset
+    has its own true-peak ceiling (default -1 dBTP, -6..0). "On target" = within ±0.5 LU of the
+    integrated loudness. State: `targetPreset` (streaming/appleMusic/club/custom),
+    `targetCustomLufs`, `ceilingStreaming`, `ceilingAppleMusic`, `ceilingClub`, `ceilingCustom`.
+  - **Coverage**: master short-term energy vs the sum of the short-term energies of the
+    reporting tracks (not buses, not stale/bypassed/no-audio). Judged only above -50 LUFS;
+    warns ("About X% of your mix comes from tracks without Stu-Stu-Studio") at >= 25%
+    unaccounted; smoothed ~1 s in the UI. The UI says it is approximate.
+- Track mode has a **Bus** button (state `isBus`) for submix/folder tracks: published as
+  `flagBus`, left out of the coverage sum so nothing is counted twice.
 - **StuSim** (`Source/StuSim/`): a small app publishing 24 simulated tracks via the link
   (shared memory route), answering Volume/Pan commands. Shipped in the zip as `StuSim\StuSim.exe`.
 
@@ -96,6 +123,11 @@ track is mono in / stereo out) → Volume & Pan (Track mode only) → measure.
   stale/remove timeouts, channels, duplicate IDs, commands, master detection, shared memory
   between two hubs, wrong magic/version, and a real **cross-process** test (the test program
   starts a copy of itself with `--link-child` that publishes through shared memory).
+- `Tests/MixMeasurementTests.cpp`: EBU Tech 3341 cases 1–5 (also 44.1/96/192 kHz, odd block
+  size), short-term (1.34 s / 1.66 s) and momentary (0.18 s / 0.22 s) cases; true peak (fs/4 at
+  0/45°, fs/6 at 60°, fs/8 at 67.5° → -6.0 dBTP +0.2/-0.4; inter-sample +3 dBTP); EBU Tech
+  3342 LRA cases 1–4 (±1 LU); balance; targets; coverage (pure and with 3 real noise
+  tracks); the Bus flag over the link.
 - Add a test for every new measurement or link feature.
 
 ## The 3D mapping
