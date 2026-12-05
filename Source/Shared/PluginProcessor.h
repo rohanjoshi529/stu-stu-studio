@@ -3,6 +3,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "PluginMode.h"
 #include "Track/TrackChain.h"
+#include "Link/LinkReader.h"
 
 namespace stu
 {
@@ -24,19 +25,30 @@ namespace stu
     /** The one Stu-Stu-Studio processor. Audio passes through unchanged; in Track
         mode the optional Volume/Pan are applied (bit-identical when at default).
         Every instance measures its output (see LevelAnalyzer). */
+    /** How this instance is connected (shown in the UI). */
+    struct LinkStatus
+    {
+        link::Route masterRoute = link::Route::none;   // Track mode: where the Master was found
+        bool sharedMemoryOk = false;
+        bool tableFull = false;
+    };
+
     class StuProcessor final : public juce::AudioProcessor,
-                               public juce::ChangeBroadcaster   // tells the editor about mode / state changes
+                               public juce::ChangeBroadcaster,   // tells the editor about mode / state changes
+                               private juce::Timer                // publishes to / listens for the link, 30x per second
     {
     public:
         StuProcessor();
-        ~StuProcessor() override = default;
+        ~StuProcessor() override;
 
         //== Audio ==================================================================
         void prepareToPlay (double sampleRate, int samplesPerBlock) override;
         void releaseResources() override {}
         bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
         void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+        void processBlockBypassed (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
         using AudioProcessor::processBlock;
+        using AudioProcessor::processBlockBypassed;
 
         //== Editor =================================================================
         juce::AudioProcessorEditor* createEditor() override;
@@ -82,6 +94,13 @@ namespace stu
         void setUserTrackColour (juce::Colour);                          // message thread
         std::uint32_t getTrackIdentityVersion() const noexcept { return identityVersion.load(); }
 
+        //== Link between instances =================================================
+        int getChannel() const noexcept                  { return channel.load(); }
+        void setChannel (int newChannel);                // 1..8, message thread
+        LinkStatus getLinkStatus() const noexcept;
+        link::LinkReader& getLinkReader() noexcept       { return linkReader; }
+        juce::Uuid getTrackId() const;
+
     private:
         static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
 
@@ -94,7 +113,28 @@ namespace stu
         std::atomic<int> trackWidth { 0 }, trackHeight { 0 };
         std::atomic<int> masterWidth { 0 }, masterHeight { 0 };
 
+        void timerCallback() override;
+        std::uint32_t computeActivityFlags (std::uint64_t now);
+        void publishTrack (std::uint64_t now);
+        void applyCommand (float volumeDb, float pan);
+        void regenerateTrackId (std::uint64_t now);
+
         TrackChain chain;
+
+        std::atomic<int> channel { 1 };
+        link::TrackLink trackLink { link::LinkHub::get() };
+        link::LinkReader linkReader { link::LinkHub::get() };
+        juce::Uuid trackId;                 // guarded by identityLock
+        std::uint64_t trackIdSinceMs = 0;   // guarded by identityLock
+        int ticksSinceStart = 0;
+        std::uint32_t publishCounter = 0;
+
+        std::atomic<std::uint32_t> audioBlocks { 0 }, bypassedBlocks { 0 };
+        std::uint32_t lastAudioBlocks = 0, lastBypassedBlocks = 0;
+        std::uint64_t lastAudioMs = 0, lastBypassedMs = 0;
+
+        std::atomic<int> linkMasterRoute { 0 };
+        std::atomic<bool> linkSharedOk { false }, linkTableFull { false };
 
         mutable juce::CriticalSection identityLock;   // never taken on the audio thread
         TrackIdentity identity;

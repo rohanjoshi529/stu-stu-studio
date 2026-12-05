@@ -6,8 +6,8 @@
 namespace stu
 {
     /** The header shown in every window: logo, "Stu-Stu-Studio", "Designed by R.J."
-        beneath it (click either to open the About box), the Mode switch and the
-        Size menu button. */
+        beneath it (click either to open the About box), the link Channel (1-8),
+        the Mode switch and the Size menu button. */
     class HeaderBar final : public juce::Component
     {
     public:
@@ -16,8 +16,10 @@ namespace stu
         std::function<void()> onTitleClicked;
         std::function<void()> onSizeButtonClicked;
         std::function<void (PluginMode)> onModeChosen;
+        std::function<void (int)> onChannelChosen;
 
         void setMode (PluginMode);
+        void setChannel (int channel);
         void setUiScale (float);
         juce::Component& getSizeButton() noexcept   { return sizeButton; }
 
@@ -38,8 +40,7 @@ namespace stu
         };
 
         Title title;
-        juce::Label modeCaption;
-        juce::ComboBox modeBox;
+        juce::ComboBox modeBox, channelBox;
         juce::TextButton sizeButton { "Size" };
         float uiScale = 1.0f;
 

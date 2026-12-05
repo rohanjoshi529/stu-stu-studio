@@ -14,6 +14,8 @@ namespace
     const juce::Identifier versionProp  { "stateVersion" };
     const juce::Identifier nameProp     { "trackName" };
     const juce::Identifier colourProp   { "trackColour" };
+    const juce::Identifier trackIdProp  { "trackId" };
+    const juce::Identifier channelProp  { "linkChannel" };
     constexpr int stateVersion = 1;
 
     juce::String volumeToText (float db, int)
@@ -65,6 +67,16 @@ StuProcessor::StuProcessor()
 {
     volumeParam = parameters.getRawParameterValue (ParamIDs::volume.getParamID());
     panParam    = parameters.getRawParameterValue (ParamIDs::pan.getParamID());
+
+    trackIdSinceMs = link::nowMs();
+    lastAudioMs = lastBypassedMs = trackIdSinceMs;
+    startTimerHz (link::publishRateHz);
+}
+
+StuProcessor::~StuProcessor()
+{
+    stopTimer();
+    trackLink.release();   // disappear from the Master straight away
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout StuProcessor::createParameterLayout()
@@ -126,6 +138,13 @@ void StuProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
     // Track mode: Volume/Pan (untouched at 0 dB / centre), then measure.
     // Master mode: audio passes through unchanged and is measured.
     chain.process (buffer, trackMode);
+    audioBlocks.fetch_add (1, std::memory_order_relaxed);   // "audio is running" (lock-free counter)
+}
+
+void StuProcessor::processBlockBypassed (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
+{
+    bypassedBlocks.fetch_add (1, std::memory_order_relaxed);
+    AudioProcessor::processBlockBypassed (buffer, midi);
 }
 
 //==============================================================================
@@ -218,6 +237,168 @@ void StuProcessor::setUserTrackColour (juce::Colour newColour)
 }
 
 //==============================================================================
+// The link: 30 times a second on the message thread (never the audio thread).
+void StuProcessor::timerCallback()
+{
+    const auto now = link::nowMs();
+    const int ch = channel.load();
+    ++ticksSinceStart;
+
+    if (getMode() == PluginMode::master)
+    {
+        trackLink.release();
+        linkReader.writeMasterHeartbeat (ch, now);
+        linkMasterRoute.store (0);
+        linkSharedOk.store (linkReader.isSharedMemoryAvailable (ch));
+        linkTableFull.store (false);
+        return;
+    }
+
+    trackLink.setChannel (ch);
+
+    // Give the DAW a moment to restore the saved state (and so the saved ID) first.
+    if (ticksSinceStart < 4)
+        return;
+
+    publishTrack (now);
+
+    float volumeDb = 0.0f, pan = 0.0f;
+    if (trackLink.takeCommand (volumeDb, pan))
+        applyCommand (volumeDb, pan);
+
+    linkMasterRoute.store ((int) trackLink.findMaster (now));
+    linkSharedOk.store (trackLink.isSharedMemoryAvailable());
+    linkTableFull.store (trackLink.isTableFull());
+}
+
+std::uint32_t StuProcessor::computeActivityFlags (std::uint64_t now)
+{
+    const auto audio = audioBlocks.load (std::memory_order_relaxed);
+    const auto bypassed = bypassedBlocks.load (std::memory_order_relaxed);
+
+    if (audio != lastAudioBlocks)        { lastAudioBlocks = audio; lastAudioMs = now; }
+    if (bypassed != lastBypassedBlocks)  { lastBypassedBlocks = bypassed; lastBypassedMs = now; }
+
+    if (now - lastAudioMs <= link::staleAfterMs)
+        return 0;
+
+    return now - lastBypassedMs <= link::staleAfterMs ? link::flagBypassed : link::flagNoAudio;
+}
+
+void StuProcessor::publishTrack (std::uint64_t now)
+{
+    link::TrackData d {};
+    const auto meters = getMeters().read();
+    const auto identityNow = getTrackIdentity();
+
+    {
+        const juce::ScopedLock sl (identityLock);
+        std::memcpy (d.id, trackId.getRawData(), sizeof (d.id));
+        d.idSinceMs = trackIdSinceMs;
+    }
+
+    identityNow.name.copyToUTF8 (d.name, sizeof (d.name));
+    d.colourARGB = identityNow.colour.getARGB();
+    d.flags = computeActivityFlags (now) | (meters.clipped ? link::flagClipped : 0u);
+
+    d.shortTermLufs  = meters.shortTermLufs;
+    d.momentaryLufs  = meters.momentaryLufs;
+    d.integratedLufs = meters.integratedLufs;
+
+    for (int c = 0; c < 2; ++c)
+    {
+        d.peakDb[c] = meters.peakDb[c];
+        d.peakHoldDb[c] = meters.peakHoldDb[c];
+        d.rmsDb[c] = meters.rmsDb[c];
+        d.displayPeakDb[c] = meters.displayPeakDb[c];
+        d.displayRmsDb[c] = meters.displayRmsDb[c];
+    }
+
+    d.pan = meters.pan;
+    d.width = meters.width;
+    d.correlation = meters.correlation;
+    d.displayShortTermLufs = meters.displayShortTermLufs;
+    d.displayMomentaryLufs = meters.displayMomentaryLufs;
+    d.displayPan = meters.displayPan;
+    d.displayWidth = meters.displayWidth;
+    d.displayCorrelation = meters.displayCorrelation;
+
+    d.volumeDb = volumeParam->load();
+    d.panSetting = panParam->load() / 100.0f;
+    d.publishCounter = ++publishCounter;
+    d.timestampMs = now;
+
+    // Every half second, check whether a duplicated track copied our ID.
+    if (ticksSinceStart % 15 == 0 && trackLink.shouldRegenerateId (d, now))
+    {
+        regenerateTrackId (now);
+        const juce::ScopedLock sl (identityLock);
+        std::memcpy (d.id, trackId.getRawData(), sizeof (d.id));
+        d.idSinceMs = trackIdSinceMs;
+    }
+
+    trackLink.publish (d, now);
+}
+
+void StuProcessor::applyCommand (float volumeDb, float pan)
+{
+    // Exactly like moving the knob: the DAW sees a normal parameter change.
+    const auto setParam = [this] (const juce::ParameterID& id, float value)
+    {
+        if (auto* p = parameters.getParameter (id.getParamID()))
+        {
+            const auto normalised = p->convertTo0to1 (p->getNormalisableRange().snapToLegalValue (value));
+            p->beginChangeGesture();
+            p->setValueNotifyingHost (normalised);
+            p->endChangeGesture();
+        }
+    };
+
+    if (std::isfinite (volumeDb))
+        setParam (ParamIDs::volume, juce::jlimit (TrackGainPan::minVolumeDb, TrackGainPan::maxVolumeDb, volumeDb));
+
+    if (std::isfinite (pan))
+        setParam (ParamIDs::pan, juce::jlimit (-100.0f, 100.0f, pan * 100.0f));
+}
+
+void StuProcessor::regenerateTrackId (std::uint64_t now)
+{
+    {
+        const juce::ScopedLock sl (identityLock);
+        trackId = juce::Uuid();
+        trackIdSinceMs = now;
+    }
+
+    updateHostDisplay (ChangeDetails().withNonParameterStateChanged (true));
+}
+
+juce::Uuid StuProcessor::getTrackId() const
+{
+    const juce::ScopedLock sl (identityLock);
+    return trackId;
+}
+
+void StuProcessor::setChannel (int newChannel)
+{
+    newChannel = juce::jlimit (1, link::numChannels, newChannel);
+
+    if (channel.exchange (newChannel) == newChannel)
+        return;
+
+    updateHostDisplay (ChangeDetails().withNonParameterStateChanged (true));
+    sendChangeMessage();
+}
+
+LinkStatus StuProcessor::getLinkStatus() const noexcept
+{
+    LinkStatus s;
+    s.masterRoute = (link::Route) linkMasterRoute.load();
+    s.sharedMemoryOk = linkSharedOk.load();
+    s.tableFull = linkTableFull.load();
+    return s;
+}
+
+//==============================================================================
 void StuProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     auto state = parameters.copyState();
@@ -227,6 +408,9 @@ void StuProcessor::getStateInformation (juce::MemoryBlock& destData)
     state.setProperty (trackHProp,  trackHeight.load(),  nullptr);
     state.setProperty (masterWProp, masterWidth.load(),  nullptr);
     state.setProperty (masterHProp, masterHeight.load(), nullptr);
+
+    state.setProperty (trackIdProp, getTrackId().toDashedString(), nullptr);
+    state.setProperty (channelProp, channel.load(), nullptr);
 
     const auto id = getTrackIdentity();
     state.setProperty (nameProp, id.name, nullptr);
@@ -258,6 +442,7 @@ void StuProcessor::setStateInformation (const void* data, int sizeInBytes)
     masterWidth.store  (readSize (masterWProp));
     masterHeight.store (readSize (masterHProp));
     mode.store (static_cast<int> (modeFromStateString (state.getProperty (modeProp, "track").toString())));
+    channel.store (juce::jlimit (1, link::numChannels, static_cast<int> (state.getProperty (channelProp, 1))));
 
     {
         // The DAW's own name/colour (if it sends them) always win over saved ones.
@@ -270,6 +455,15 @@ void StuProcessor::setStateInformation (const void* data, int sizeInBytes)
 
         if (! identity.colourFromHost)
             identity.colour = colourText.isNotEmpty() ? juce::Colour::fromString (colourText) : juce::Colour();
+
+        // The saved track ID (if a duplicate of it is live, the link will notice and pick a new one).
+        const juce::Uuid savedId (state.getProperty (trackIdProp, "").toString());
+
+        if (! savedId.isNull() && savedId != trackId)
+        {
+            trackId = savedId;
+            trackIdSinceMs = link::nowMs();
+        }
     }
 
     ++identityVersion;

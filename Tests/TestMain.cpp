@@ -3,8 +3,20 @@
 #include <juce_core/juce_core.h>
 #include <iostream>
 
-int main()
+namespace stu::link { int runLinkChild (const juce::StringArray& args); }
+
+int main (int argc, char* argv[])
 {
+    // Helper mode for the cross-process link test.
+    if (argc >= 6 && juce::String (argv[1]) == "--link-child")
+    {
+        juce::StringArray args;
+        for (int i = 1; i < argc; ++i)
+            args.add (argv[i]);
+
+        return stu::link::runLinkChild (args);
+    }
+
     juce::UnitTestRunner runner;
     runner.setAssertOnFailure (false);
     runner.runAllTests();

@@ -59,13 +59,44 @@ track is mono in / stereo out) → Volume & Pan (Track mode only) → measure.
 - Track UI reads the meters at 30 Hz only while its window is showing and repaints only
   readouts whose text changed; nothing runs when the window is closed.
 
+## Track <-> Master link (`Source/Shared/Link/`)
+- **Main route:** a process-wide `LinkHub` singleton (all instances in one DAW process share
+  the plug-in binary): per channel (1–8) a fixed table of **128 slots** (`ChannelTable`).
+- **Fallback route:** the same table mirrored into named shared memory
+  (`Local\StuStuStudio-v1-chN` via CreateFileMapping on Windows; POSIX shm_open elsewhere —
+  `SharedMemory.*`), with magic number + layout version; incompatible blocks are ignored.
+  Tracks always write to both; the Master reads both and merges by track ID (in-process wins).
+- Each slot is a **seqlock** (`LinkProtocol.h`): the single owner writes, readers retry, nobody
+  blocks. All shared fields are accessed with `std::atomic_ref`. Slots are claimed by CAS with
+  a random owner token; released on destruction; slots silent for 10 s can be taken over.
+- Track publishes `TrackData` (ID, name, colour, measurements, Volume/Pan, flags, timestamp)
+  **30x per second from a processor Timer** (message thread; also with the window closed),
+  never from the audio thread. The audio thread only bumps lock-free counters (normal /
+  bypassed blocks) so the Master can show "bypassed" / "no audio".
+- Track ID: `juce::Uuid` saved in the state (`trackId`). If another live instance has the
+  same ID, the one that took it later (`idSinceMs`, then token) makes a new ID.
+- Commands Master -> Track: per-slot mailbox (two packed floats + counter; NaN = unchanged;
+  newest wins). The Track applies them on its message thread via its parameters
+  (begin/endChangeGesture + setValueNotifyingHost) so the DAW sees normal changes.
+- Channel 1–8 in both modes (header "Ch" box), saved as `linkChannel`.
+- Master: no update for 500 ms -> row greyed out; 10 s -> removed. Master writes a heartbeat
+  per channel; Tracks show "Master (same DAW)" / "Master (shared mem)" / "No Master".
+- Master mode currently shows the live track list (`Source/Master/TrackList.*`) — Volume/Pan
+  draggable — plus the full mix's own readouts and the connection status.
+- **StuSim** (`Source/StuSim/`): a small app publishing 24 simulated tracks via the link
+  (shared memory route), answering Volume/Pan commands. Shipped in the zip as `StuSim\StuSim.exe`.
+
 ## Tests
 - `Tests/` — unit tests with generated signals (target `StuStuStudioTests`, juce_core +
   juce_audio_basics only). Run on every push in GitHub Actions before pluginval. Include:
   centred sine → pan 0 / width 0; hard-left → pan -1; -20 dBFS peak sine → -23 dBFS RMS;
   1 kHz -23 dBFS stereo → -23.0 LUFS ±0.1 (EBU Tech 3341) at 44.1–192 kHz; Volume -6 dB →
   6 dB lower; Pan +100 → pan ≈ +1; block sizes 1/odd; mono layouts; bit-identical defaults.
-- Add a test for every new measurement.
+- `Tests/LinkTests.cpp`: seqlock stress (writer/reader threads), claim/release/128-slot limit,
+  stale/remove timeouts, channels, duplicate IDs, commands, master detection, shared memory
+  between two hubs, wrong magic/version, and a real **cross-process** test (the test program
+  starts a copy of itself with `--link-child` that publishes through shared memory).
+- Add a test for every new measurement or link feature.
 
 ## The 3D mapping
 - Left / right = **pan**
@@ -95,6 +126,7 @@ track is mono in / stereo out) → Volume & Pan (Track mode only) → measure.
 - `Source/Shared/` — processor, editor shell, header/branding, About box, theme, sizing.
 - `Source/Track/`  — Track-mode UI and Volume/Pan DSP.
 - `Source/Master/` — Master-mode UI (3D view goes here).
+- `Source/Shared/Link/` — the Track <-> Master link. `Source/StuSim/` — the simulator app.
 - `packaging/README-INSTALL.txt` — shipped inside the download zip.
 - JUCE version: `cmake/juce-version.txt` (JUCE 8, fetched with CMake FetchContent).
 - Parameter IDs (`volume`, `pan`) and state property names must never change, or saved
@@ -106,7 +138,7 @@ track is mono in / stereo out) → Volume & Pan (Track mode only) → measure.
   Claude's cloud environment. Never ask the owner to install or run build tools.
 - Every push: Release build → **unit tests** → **pluginval strictness 10** on the VST3 → artifact
   **Stu-Stu-Studio-Windows** (downloads as `Stu-Stu-Studio-Windows.zip`) containing the
-  `.vst3`, `Standalone/Stu-Stu-Studio.exe` and `README-INSTALL.txt`.
+  `.vst3`, `Standalone/Stu-Stu-Studio.exe`, `StuSim/StuSim.exe` and `README-INSTALL.txt`.
 - In a Linux cloud environment you can compile with CMake + Ninja (needs the usual JUCE
   Linux dev packages) and run the Linux pluginval under `xvfb-run` to catch errors before
   pushing.
@@ -116,6 +148,7 @@ track is mono in / stereo out) → Volume & Pan (Track mode only) → measure.
   Use atomics / lock-free structures to share data.
 - **Audio must be bit-identical** to the input when Volume is 0 dB and Pan is centre
   (Master mode always passes audio through untouched).
+- **Plan first:** for bigger steps, show the owner the plan and wait for "go" before coding.
 - **Explain things in plain language** — the owner is not a developer.
 - **After every change, tell the owner which zip to download** (currently
   `Stu-Stu-Studio-Windows.zip` from the latest green "Build Windows" run on GitHub Actions).

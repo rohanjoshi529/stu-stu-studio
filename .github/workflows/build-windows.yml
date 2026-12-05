@@ -53,7 +53,7 @@ jobs:
         shell: bash
         run: cmake --build "$BUILD_DIR" --config Release --parallel
 
-      - name: Run unit tests (measurements, Volume/Pan)
+      - name: Run unit tests (measurements, Volume/Pan, Track-Master link)
         shell: bash
         run: ./build/StuStuStudioTests_artefacts/Release/StuStuStudioTests.exe
 
@@ -84,9 +84,10 @@ jobs:
       - name: Package
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force dist, dist/Standalone | Out-Null
+          New-Item -ItemType Directory -Force dist, dist/Standalone, dist/StuSim | Out-Null
           Copy-Item -Recurse "$env:ARTEFACTS/VST3/Stu-Stu-Studio.vst3" dist/
           Copy-Item "$env:ARTEFACTS/Standalone/Stu-Stu-Studio.exe" dist/Standalone/
+          Copy-Item build/StuSim_artefacts/Release/StuSim.exe dist/StuSim/
           Copy-Item packaging/README-INSTALL.txt dist/
           Get-ChildItem -Recurse dist | Select-Object FullName, Length
 

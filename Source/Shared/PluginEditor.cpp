@@ -30,7 +30,9 @@ StuEditor::StuEditor (StuProcessor& p)
     header.onTitleClicked      = [this] { about.show(); };
     header.onSizeButtonClicked = [this] { showSizeMenu(); };
     header.onModeChosen        = [this] (PluginMode m) { chooseMode (m); };
+    header.onChannelChosen     = [this] (int ch) { processor.setChannel (ch); };
     header.setMode (shownMode);
+    header.setChannel (processor.getChannel());
     addAndMakeVisible (header);
 
     buildBodyForMode();
@@ -155,6 +157,7 @@ void StuEditor::syncWithProcessor()
 {
     const auto mode = processor.getMode();
     header.setMode (mode);
+    header.setChannel (processor.getChannel());
 
     if (mode != shownMode)
     {

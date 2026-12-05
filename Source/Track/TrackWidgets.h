@@ -1,31 +1,10 @@
 #pragma once
 
 #include <juce_gui_basics/juce_gui_basics.h>
+#include "Shared/Readout.h"
 
 namespace stu
 {
-    /** A small labelled number box ("Peak  -3.2 dB"). Repaints only when its text changes. */
-    class Readout final : public juce::Component, public juce::SettableTooltipClient
-    {
-    public:
-        explicit Readout (juce::String titleText);
-
-        /** value e.g. "-12.3", unit e.g. "LUFS" (drawn smaller), badge e.g. "CLIP" (next to the title). */
-        void setValue (const juce::String& valueText, const juce::String& unitText,
-                       juce::Colour colour, const juce::String& badgeText = {});
-        void setUiScale (float s);
-
-        std::function<void()> onClick;
-
-        void paint (juce::Graphics&) override;
-        void mouseUp (const juce::MouseEvent&) override;
-
-    private:
-        juce::String title, value { "-" }, unit, badge;
-        juce::Colour valueColour;
-        float uiScale = 1.0f;
-    };
-
     /** The track colour chip. Click it to pick a colour (unless the DAW provides one). */
     class ColourSwatch final : public juce::Component, public juce::SettableTooltipClient
     {
@@ -41,6 +20,18 @@ namespace stu
     private:
         juce::Colour colour;
         bool hostColour = false;
+    };
+
+    /** A coloured dot plus short text showing whether the Master can see this track. */
+    class LinkBadge final : public juce::Component, public juce::SettableTooltipClient
+    {
+    public:
+        void setStatus (const juce::String& text, juce::Colour dotColour, const juce::String& tooltip);
+        void paint (juce::Graphics&) override;
+
+    private:
+        juce::String text;
+        juce::Colour dot;
     };
 
     /** The colours offered when the DAW doesn't send a track colour. */

@@ -68,7 +68,13 @@ target_sources(StuStuStudio PRIVATE
     Source/Track/TrackView.cpp
     Source/Track/TrackWidgets.cpp
     Source/Shared/Meters/LevelAnalyzer.cpp
-    Source/Master/MasterView.cpp)
+    Source/Shared/Readout.cpp
+    Source/Shared/Link/SharedMemory.cpp
+    Source/Shared/Link/LinkHub.cpp
+    Source/Shared/Link/TrackLink.cpp
+    Source/Shared/Link/LinkReader.cpp
+    Source/Master/MasterView.cpp
+    Source/Master/TrackList.cpp)
 
 target_include_directories(StuStuStudio PRIVATE Source)
 
@@ -102,7 +108,12 @@ if(STU_BUILD_TESTS)
     target_sources(StuStuStudioTests PRIVATE
         Tests/TestMain.cpp
         Tests/TrackMeasurementTests.cpp
-        Source/Shared/Meters/LevelAnalyzer.cpp)
+        Tests/LinkTests.cpp
+        Source/Shared/Meters/LevelAnalyzer.cpp
+        Source/Shared/Link/SharedMemory.cpp
+        Source/Shared/Link/LinkHub.cpp
+        Source/Shared/Link/TrackLink.cpp
+        Source/Shared/Link/LinkReader.cpp)
 
     target_include_directories(StuStuStudioTests PRIVATE Source)
     target_compile_definitions(StuStuStudioTests PRIVATE JUCE_USE_CURL=0 JUCE_WEB_BROWSER=0)
@@ -117,5 +128,46 @@ if(STU_BUILD_TESTS)
 
     if(MSVC)
         target_compile_options(StuStuStudioTests PRIVATE /MP)
+    endif()
+endif()
+
+#-------------------------------------------------------------------------------
+# StuSim: a small app that pretends to be 24 tracks (for developing the Master view)
+juce_add_gui_app(StuSim PRODUCT_NAME "StuSim" COMPANY_NAME "R.J." BUNDLE_ID com.rj.stusim)
+
+target_sources(StuSim PRIVATE
+    Source/StuSim/StuSimMain.cpp
+    Source/StuSim/SimTracks.cpp
+    Source/Shared/Theme.cpp
+    Source/Shared/Link/SharedMemory.cpp
+    Source/Shared/Link/LinkHub.cpp
+    Source/Shared/Link/TrackLink.cpp)
+
+target_include_directories(StuSim PRIVATE Source)
+target_compile_definitions(StuSim PRIVATE
+    JUCE_WEB_BROWSER=0
+    JUCE_USE_CURL=0
+    JUCE_APPLICATION_NAME_STRING="StuSim"
+    JUCE_APPLICATION_VERSION_STRING="${PROJECT_VERSION}"
+    JucePlugin_VersionString="${PROJECT_VERSION}")
+
+target_link_libraries(StuSim
+    PRIVATE
+        juce::juce_gui_basics
+    PUBLIC
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_lto_flags
+        juce::juce_recommended_warning_flags)
+
+if(MSVC)
+    target_compile_options(StuSim PRIVATE /MP)
+endif()
+
+# POSIX shared memory needs librt on older Linux systems (harmless elsewhere).
+if(UNIX AND NOT APPLE)
+    target_link_libraries(StuStuStudio PRIVATE rt)
+    target_link_libraries(StuSim PRIVATE rt)
+    if(STU_BUILD_TESTS)
+        target_link_libraries(StuStuStudioTests PRIVATE rt)
     endif()
 endif()

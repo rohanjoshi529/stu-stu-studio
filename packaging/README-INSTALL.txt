@@ -6,6 +6,7 @@ WHAT'S IN THIS ZIP
 ------------------
   Stu-Stu-Studio.vst3          The plug-in (a folder - copy the whole folder).
   Standalone\Stu-Stu-Studio.exe  A stand-alone app version, for quick testing.
+  StuSim\StuSim.exe            Pretends to be 24 tracks (see "TRY IT WITHOUT A DAW").
   README-INSTALL.txt           This file.
 
 The plug-in is 64-bit VST3 for Windows. Nothing else needs installing.
@@ -86,6 +87,17 @@ The plug-in is 64-bit VST3 for Windows. Nothing else needs installing.
                   instance and shows the 3D view of your mix.
                   (This first version is a preview: the 3D view is coming next.)
 
+  Channel (Ch 1-8, top right): Track and Master instances only see each other
+  on the same channel. Use a different channel for each open project.
+  Each Track shows whether it can see a Master ("Master (same DAW)",
+  "Master (shared mem)" or "No Master on Ch 1").
+
+  Master window: lists every connected track with its live numbers.
+  Drag a track's Volume or Pan value up/down to change it on that track
+  (hold Shift for fine steps, double-click to reset). Greyed-out rows have
+  stopped updating, are bypassed, or get no audio. Tracks that are gone for
+  10 seconds disappear from the list.
+
   Window size:
   * Drag the bottom-right corner to resize.
   * Or click "Size" for 50% ... 300%, or "Fit to screen".
@@ -93,3 +105,13 @@ The plug-in is 64-bit VST3 for Windows. Nothing else needs installing.
     size you used.
 
   Click the "Stu-Stu-Studio" title to see the About box and version.
+
+
+4. TRY IT WITHOUT A DAW
+-----------------------
+  1. Double-click StuSim\StuSim.exe. It publishes 24 pretend tracks
+     (kick, snare, bass, vocals, pads, ...) on channel 1.
+  2. Double-click Standalone\Stu-Stu-Studio.exe, set Mode to Master.
+     The 24 tracks appear, marked "Shared" (they come from another program).
+  3. Drag a Volume or Pan value in the Master: StuSim's track follows.
+  StuSim also works next to a DAW: put a Master on channel 1 in your DAW.

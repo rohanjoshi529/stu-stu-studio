@@ -49,11 +49,6 @@ HeaderBar::HeaderBar()
     title.onClick = [this] { if (onTitleClicked) onTitleClicked(); };
     addAndMakeVisible (title);
 
-    modeCaption.setText ("Mode", juce::dontSendNotification);
-    modeCaption.setJustificationType (juce::Justification::centredRight);
-    modeCaption.setColour (juce::Label::textColourId, Colours::textDim);
-    addAndMakeVisible (modeCaption);
-
     modeBox.addItem ("Track",  trackModeId);
     modeBox.addItem ("Master", masterModeId);
     modeBox.setTooltip ("Track: put one on every track.  Master: put one on the master bus to see the 3D view.");
@@ -64,6 +59,18 @@ HeaderBar::HeaderBar()
     };
     addAndMakeVisible (modeBox);
 
+    for (int ch = 1; ch <= 8; ++ch)
+        channelBox.addItem ("Ch " + juce::String (ch), ch);
+
+    channelBox.setTooltip ("Link channel (1-8). The Master only shows tracks on its own channel, "
+                           "so two open projects can use different channels.");
+    channelBox.onChange = [this]
+    {
+        if (onChannelChosen != nullptr && channelBox.getSelectedId() > 0)
+            onChannelChosen (channelBox.getSelectedId());
+    };
+    addAndMakeVisible (channelBox);
+
     sizeButton.setTooltip ("Window size: 50% to 300%, or fit to screen. You can also drag the bottom-right corner.");
     sizeButton.onClick = [this] { if (onSizeButtonClicked) onSizeButtonClicked(); };
     addAndMakeVisible (sizeButton);
@@ -72,6 +79,11 @@ HeaderBar::HeaderBar()
 void HeaderBar::setMode (PluginMode m)
 {
     modeBox.setSelectedId (m == PluginMode::master ? masterModeId : trackModeId, juce::dontSendNotification);
+}
+
+void HeaderBar::setChannel (int channel)
+{
+    channelBox.setSelectedId (juce::jlimit (1, 8, channel), juce::dontSendNotification);
 }
 
 void HeaderBar::setUiScale (float s)
@@ -98,27 +110,18 @@ void HeaderBar::resized()
     const float s = uiScale;
     auto area = getLocalBounds().reduced (juce::roundToInt (10.0f * s), juce::roundToInt (6.0f * s));
     const int controlH = juce::jmin (area.getHeight(), juce::roundToInt (28.0f * s));
-    const int gap = juce::roundToInt (8.0f * s);
+    const int gap = juce::roundToInt (6.0f * s);
 
     const auto centreV = [&area, controlH] (juce::Rectangle<int> r)
     {
         return r.withSizeKeepingCentre (r.getWidth(), controlH).withY (area.getCentreY() - controlH / 2);
     };
 
-    sizeButton.setBounds (centreV (area.removeFromRight (juce::roundToInt (58.0f * s))));
+    sizeButton.setBounds (centreV (area.removeFromRight (juce::roundToInt (52.0f * s))));
     area.removeFromRight (gap);
-    modeBox.setBounds (centreV (area.removeFromRight (juce::roundToInt (92.0f * s))));
-
-    // The "Mode" caption only appears when there is room for it.
-    const int captionW = juce::roundToInt (44.0f * s);
-    const bool roomForCaption = area.getWidth() - captionW > juce::roundToInt (190.0f * s);
-    modeCaption.setVisible (roomForCaption);
-
-    if (roomForCaption)
-    {
-        modeCaption.setFont (Theme::font (13.0f * s));
-        modeCaption.setBounds (centreV (area.removeFromRight (captionW)));
-    }
+    modeBox.setBounds (centreV (area.removeFromRight (juce::roundToInt (88.0f * s))));
+    area.removeFromRight (gap);
+    channelBox.setBounds (centreV (area.removeFromRight (juce::roundToInt (66.0f * s))));
 
     area.removeFromRight (gap);
 

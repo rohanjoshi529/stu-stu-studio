@@ -1,5 +1,6 @@
 #include "TrackView.h"
 #include "Shared/Theme.h"
+#include "Shared/Format.h"
 
 namespace stu
 {
@@ -8,26 +9,6 @@ namespace
     constexpr int refreshHz = 30;
     const char* const namePlaceholder = "Click to name this track";
 
-    juce::String formatLoudness (float lufs)
-    {
-        return lufs <= -69.95f ? juce::String ("-inf") : juce::String (lufs, 1);
-    }
-
-    juce::String formatDb (float db)
-    {
-        return db <= -99.5f ? juce::String ("-inf") : juce::String (db, 1);
-    }
-}
-
-/** "L 23" / "C" / "R 40" from a pan reading of -1..+1. */
-static juce::String formatPan (float pan)
-{
-    const int amount = juce::roundToInt (pan * 100.0f);
-
-    if (amount == 0)
-        return "C";
-
-    return (amount < 0 ? "L " : "R ") + juce::String (std::abs (amount));
 }
 
 //==============================================================================
@@ -52,6 +33,7 @@ TrackView::TrackView (StuProcessor& p) : processor (p)
         refreshIdentity();
     };
     addAndMakeVisible (nameLabel);
+    addAndMakeVisible (linkBadge);
 
     setUpKnob (volume, "Volume", ParamIDs::volume, 0.0);
     setUpKnob (pan,    "Pan",    ParamIDs::pan,    0.0);
@@ -73,6 +55,7 @@ TrackView::TrackView (StuProcessor& p) : processor (p)
 
     refreshIdentity();
     refreshMeters (true);
+    refreshLinkStatus();
     startTimerHz (refreshHz);
 }
 
@@ -106,6 +89,28 @@ void TrackView::timerCallback()
         refreshIdentity();
 
     refreshMeters (false);
+    refreshLinkStatus();
+}
+
+void TrackView::refreshLinkStatus()
+{
+    const auto status = processor.getLinkStatus();
+    const auto ch = juce::String (processor.getChannel());
+    const auto shm = status.sharedMemoryOk ? juce::String ("Shared memory: active.")
+                                           : juce::String ("Shared memory: unavailable.");
+
+    if (status.tableFull)
+        linkBadge.setStatus ("Link full", Colours::clip,
+                             "All 128 track slots on channel " + ch + " are in use. Use another channel.");
+    else if (status.masterRoute == link::Route::sameProcess)
+        linkBadge.setStatus ("Master (same DAW)", Colours::accent,
+                             "Connected to a Master on channel " + ch + " in this DAW. " + shm);
+    else if (status.masterRoute == link::Route::sharedMemory)
+        linkBadge.setStatus ("Master (shared mem)", Colours::accent2,
+                             "Connected to a Master on channel " + ch + " in another process, via shared memory.");
+    else
+        linkBadge.setStatus ("No Master on Ch " + ch, Colours::textDim.withAlpha (0.6f),
+                             "No Master-mode instance found on channel " + ch + ". Add one to the master bus. " + shm);
 }
 
 void TrackView::refreshIdentity()
@@ -133,14 +138,14 @@ void TrackView::refreshMeters (bool force)
     const auto m = meters.read();
     lastMeterSequence = m.sequence;
 
-    loudness.setValue (formatLoudness (m.displayShortTermLufs), "LUFS", Colours::text);
+    loudness.setValue (format::loudness (m.displayShortTermLufs), "LUFS", Colours::text);
 
     const float heldPeak = juce::jmax (m.peakHoldDb[0], m.peakHoldDb[1]);
-    peak.setValue (formatDb (heldPeak), "dBFS", m.clipped ? Colours::clip : Colours::text,
+    peak.setValue (format::decibels (heldPeak), "dBFS", m.clipped ? Colours::clip : Colours::text,
                    m.clipped ? "CLIP" : "");
 
-    panReadout.setValue (formatPan (m.displayPan), {}, Colours::text);
-    width.setValue (juce::String (juce::roundToInt (m.displayWidth * 100.0f)), "%", Colours::text);
+    panReadout.setValue (format::pan (m.displayPan), {}, Colours::text);
+    width.setValue (format::percent (m.displayWidth), "%", Colours::text);
 }
 
 void TrackView::showColourMenu()
@@ -225,6 +230,7 @@ void TrackView::resized()
     auto nameRow = area.removeFromTop (juce::jmax (18, ipx (26.0f)));
     swatch.setBounds (nameRow.removeFromLeft (nameRow.getHeight()).reduced (nameRow.getHeight() / 8));
     nameRow.removeFromLeft (gap / 2);
+    linkBadge.setBounds (nameRow.removeFromRight (juce::jmin (ipx (150.0f), nameRow.getWidth() / 2)));
     nameLabel.setFont (Theme::font ((float) nameRow.getHeight() * 0.68f, true));
     nameLabel.setBounds (nameRow);
     area.removeFromTop (gap);
