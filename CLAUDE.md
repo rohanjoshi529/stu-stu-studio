@@ -29,6 +29,44 @@ There is ONE plug-in with a **Mode** switch, saved in its state:
 - Windows 64-bit VST3 (+ Standalone for testing) for now. Keep all code cross-platform
   (only JUCE APIs, no Windows-only calls) so a macOS build (VST3/AU) can be added later.
 
+## Track mode: mix controls and measurements
+Signal order in every instance (`Source/Track/TrackChain.h`): mono→stereo up-mix (if the
+track is mono in / stereo out) → Volume & Pan (Track mode only) → measure.
+- **Volume** -60..+12 dB (default 0, -60 = silence), **Pan** -100..+100 (default centre).
+  Automatable, smoothed over 20 ms, saved with the session. IDs `volume`, `pan`.
+- Pan laws (`Source/Track/TrackGainPan.h`): **balance** for stereo tracks; **constant power**
+  for mono sources, scaled so centre is exactly 0 dB (bit-identical default; hard pan = +3 dB).
+  Mono in/mono out: Pan doesn't change the audio (the DAW pans later) but tells the meters
+  where the track will sit.
+- In Waveform these normally stay at default (the track's Volume & Pan plug-in comes first).
+- Measurements (`Source/Shared/Meters/LevelAnalyzer.*`), updated every 20 ms:
+  peak (+1.5 s hold, then 20 dB/s fall) and RMS (300 ms) per channel in dBFS; momentary
+  (400 ms), short-term (3 s) and integrated LUFS per ITU-R BS.1770-4 / EBU R128 (K-weighting,
+  -70 LUFS absolute gate, -10 LU relative gate, via a fixed-size histogram); pan -1..+1 from
+  the L/R energy balance (constant-power-panned mono reads the knob position exactly);
+  correlation -1..+1; width 0..1 = mid/side energy after level-matching L and R
+  (= 1 - correlation, clamped), so a panned mono source has width 0; pan/width/correlation
+  hold their last value below -60 dBFS; clip flag latches at any sample >= 0 dBFS (click
+  the Peak readout to reset).
+- Raw and smoothed values (levels: attack ~50 ms, release ~300 ms; pan/width/correlation
+  ~150 ms both ways) are published through `MeterReadings` (one atomic per number,
+  any number of readers).
+- 44.1–192 kHz, any block size (including 1), stereo and mono tracks.
+- Track name/colour: taken from the DAW via `updateTrackProperties` (VST3 channel context
+  info). **Waveform 14 sends both** (Tracktion Engine's ExternalPlugin calls it when the
+  plug-in is added, after a project loads, and on rename/recolour). Otherwise the user types
+  a name / picks a colour; saved in the state (`trackName`, `trackColour`). The DAW's values win.
+- Track UI reads the meters at 30 Hz only while its window is showing and repaints only
+  readouts whose text changed; nothing runs when the window is closed.
+
+## Tests
+- `Tests/` — unit tests with generated signals (target `StuStuStudioTests`, juce_core +
+  juce_audio_basics only). Run on every push in GitHub Actions before pluginval. Include:
+  centred sine → pan 0 / width 0; hard-left → pan -1; -20 dBFS peak sine → -23 dBFS RMS;
+  1 kHz -23 dBFS stereo → -23.0 LUFS ±0.1 (EBU Tech 3341) at 44.1–192 kHz; Volume -6 dB →
+  6 dB lower; Pan +100 → pan ≈ +1; block sizes 1/odd; mono layouts; bit-identical defaults.
+- Add a test for every new measurement.
+
 ## The 3D mapping
 - Left / right = **pan**
 - Front / back = **loudness** (louder = closer to the viewer)
@@ -66,7 +104,7 @@ There is ONE plug-in with a **Mode** switch, saved in its state:
 - **The owner (R.J.) has no local developer tools.** All building and testing happens in
   **GitHub Actions** (`.github/workflows/build-windows.yml`, on `windows-latest`) or in
   Claude's cloud environment. Never ask the owner to install or run build tools.
-- Every push: Release build → **pluginval strictness 10** on the VST3 → artifact
+- Every push: Release build → **unit tests** → **pluginval strictness 10** on the VST3 → artifact
   **Stu-Stu-Studio-Windows** (downloads as `Stu-Stu-Studio-Windows.zip`) containing the
   `.vst3`, `Standalone/Stu-Stu-Studio.exe` and `README-INSTALL.txt`.
 - In a Linux cloud environment you can compile with CMake + Ninja (needs the usual JUCE

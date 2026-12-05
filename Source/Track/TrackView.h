@@ -2,15 +2,21 @@
 
 #include "Shared/ModeView.h"
 #include "Shared/PluginProcessor.h"
+#include "TrackWidgets.h"
 
 namespace stu
 {
-    /** Track mode's small window: the current mode, a placement tip, and the
-        instance's own Volume and Pan knobs. Rearranges itself for wide or tall windows. */
-    class TrackView final : public ModeView
+    /** Track mode's window: track name and colour, Volume and Pan knobs, and readouts
+        for short-term loudness, peak, pan and width. Rearranges itself for wide or
+        tall windows, from the minimum size up to 300%.
+
+        It reads the meters 30 times a second, but only while the window is showing,
+        and only repaints the parts whose numbers changed. */
+    class TrackView final : public ModeView, private juce::Timer
     {
     public:
         explicit TrackView (StuProcessor&);
+        ~TrackView() override;
 
         void paint (juce::Graphics&) override;
         void resized() override;
@@ -23,12 +29,24 @@ namespace stu
             std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;
         };
 
+        void timerCallback() override;
+        void refreshIdentity();
+        void refreshMeters (bool force);
+        void showColourMenu();
+
         void setUpKnob (Knob&, const juce::String& name, const juce::ParameterID&, double defaultValue);
         void layOutKnob (Knob&, juce::Rectangle<int> area);
+        void layOutReadouts (juce::Rectangle<int> area, int columns);
 
         StuProcessor& processor;
+
+        ColourSwatch swatch;
+        juce::Label nameLabel;
         Knob volume, pan;
-        juce::Rectangle<int> infoArea;
+        Readout loudness { "Short-term" }, peak { "Peak" }, panReadout { "Pan" }, width { "Width" };
+
+        std::uint32_t lastMeterSequence = 0, lastIdentityVersion = 0;
+        bool hasName = false;
 
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TrackView)
     };

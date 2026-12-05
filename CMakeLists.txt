@@ -66,6 +66,8 @@ target_sources(StuStuStudio PRIVATE
     Source/Shared/Theme.cpp
     Source/Shared/WindowSizing.cpp
     Source/Track/TrackView.cpp
+    Source/Track/TrackWidgets.cpp
+    Source/Shared/Meters/LevelAnalyzer.cpp
     Source/Master/MasterView.cpp)
 
 target_include_directories(StuStuStudio PRIVATE Source)
@@ -88,4 +90,32 @@ target_link_libraries(StuStuStudio
 if(MSVC)
     # Compile source files in parallel inside the single Visual Studio project.
     target_compile_options(StuStuStudio PRIVATE /MP)
+endif()
+
+#-------------------------------------------------------------------------------
+# Unit tests (console program; run by the GitHub Actions workflow)
+option(STU_BUILD_TESTS "Build the unit tests" ON)
+
+if(STU_BUILD_TESTS)
+    juce_add_console_app(StuStuStudioTests PRODUCT_NAME "StuStuStudioTests")
+
+    target_sources(StuStuStudioTests PRIVATE
+        Tests/TestMain.cpp
+        Tests/TrackMeasurementTests.cpp
+        Source/Shared/Meters/LevelAnalyzer.cpp)
+
+    target_include_directories(StuStuStudioTests PRIVATE Source)
+    target_compile_definitions(StuStuStudioTests PRIVATE JUCE_USE_CURL=0 JUCE_WEB_BROWSER=0)
+
+    target_link_libraries(StuStuStudioTests
+        PRIVATE
+            juce::juce_core
+            juce::juce_audio_basics
+        PUBLIC
+            juce::juce_recommended_config_flags
+            juce::juce_recommended_warning_flags)
+
+    if(MSVC)
+        target_compile_options(StuStuStudioTests PRIVATE /MP)
+    endif()
 endif()

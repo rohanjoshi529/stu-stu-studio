@@ -2,7 +2,7 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "PluginMode.h"
-#include "Track/TrackGainPan.h"
+#include "Track/TrackChain.h"
 
 namespace stu
 {
@@ -12,8 +12,18 @@ namespace stu
         inline const juce::ParameterID pan    { "pan",    1 };
     }
 
+    /** The track's name and colour: from the DAW when it sends them, otherwise typed / picked by the user. */
+    struct TrackIdentity
+    {
+        juce::String name;                       // empty = not named yet
+        juce::Colour colour;                     // transparent = not chosen yet
+        bool nameFromHost = false;
+        bool colourFromHost = false;
+    };
+
     /** The one Stu-Stu-Studio processor. Audio passes through unchanged; in Track
-        mode the optional Volume/Pan are applied (bit-identical when at default). */
+        mode the optional Volume/Pan are applied (bit-identical when at default).
+        Every instance measures its output (see LevelAnalyzer). */
     class StuProcessor final : public juce::AudioProcessor,
                                public juce::ChangeBroadcaster   // tells the editor about mode / state changes
     {
@@ -60,6 +70,18 @@ namespace stu
 
         juce::AudioProcessorValueTreeState& getParameters() noexcept { return parameters; }
 
+        //== Measurements (read from any thread) ====================================
+        const MeterReadings& getMeters() const noexcept  { return chain.getAnalyzer().getReadings(); }
+        void resetPeaksAndClip() noexcept                { chain.getAnalyzer().requestPeakReset(); }
+        void resetIntegratedLoudness() noexcept          { chain.getAnalyzer().requestIntegratedReset(); }
+
+        //== Track name and colour ==================================================
+        void updateTrackProperties (const TrackProperties&) override;   // from the DAW
+        TrackIdentity getTrackIdentity() const;
+        void setUserTrackName (const juce::String&);                     // message thread
+        void setUserTrackColour (juce::Colour);                          // message thread
+        std::uint32_t getTrackIdentityVersion() const noexcept { return identityVersion.load(); }
+
     private:
         static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
 
@@ -68,12 +90,15 @@ namespace stu
         std::atomic<float>* panParam    = nullptr;
 
         std::atomic<int> mode { static_cast<int> (PluginMode::track) };
-        int lastProcessedMode = static_cast<int> (PluginMode::track);   // audio thread only
 
         std::atomic<int> trackWidth { 0 }, trackHeight { 0 };
         std::atomic<int> masterWidth { 0 }, masterHeight { 0 };
 
-        TrackGainPan gainPan;
+        TrackChain chain;
+
+        mutable juce::CriticalSection identityLock;   // never taken on the audio thread
+        TrackIdentity identity;
+        std::atomic<std::uint32_t> identityVersion { 0 };
 
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (StuProcessor)
     };

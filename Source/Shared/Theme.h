@@ -15,6 +15,7 @@ namespace stu
         inline const juce::Colour textDim      { 0xff8b95a8 };
         inline const juce::Colour accent       { 0xff4fd1c5 };   // teal
         inline const juce::Colour accent2      { 0xffff8a5c };   // warm orange
+        inline const juce::Colour clip         { 0xffff4d5e };   // red: clipping
     }
 
     /** Look-and-feel for the whole editor. Everything is drawn as vectors and every

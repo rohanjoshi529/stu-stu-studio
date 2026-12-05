@@ -12,6 +12,8 @@ namespace
     const juce::Identifier masterWProp  { "masterEditorWidth" };
     const juce::Identifier masterHProp  { "masterEditorHeight" };
     const juce::Identifier versionProp  { "stateVersion" };
+    const juce::Identifier nameProp     { "trackName" };
+    const juce::Identifier colourProp   { "trackColour" };
     constexpr int stateVersion = 1;
 
     juce::String volumeToText (float db, int)
@@ -91,15 +93,24 @@ juce::AudioProcessorValueTreeState::ParameterLayout StuProcessor::createParamete
 //==============================================================================
 void StuProcessor::prepareToPlay (double sampleRate, int)
 {
-    gainPan.setTargets (volumeParam->load(), panParam->load() / 100.0f);
-    gainPan.prepare (sampleRate);
-    lastProcessedMode = mode.load();
+    // All measuring memory is fixed-size and lives inside the chain, so nothing
+    // needs allocating here or on the audio thread.
+    chain.prepare (sampleRate, getTotalNumInputChannels(), getTotalNumOutputChannels(),
+                   volumeParam->load(), panParam->load() / 100.0f);
 }
 
 bool StuProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 {
-    return layouts.getMainOutputChannelSet() == juce::AudioChannelSet::stereo()
-        && layouts.getMainInputChannelSet()  == layouts.getMainOutputChannelSet();
+    // Stereo tracks (stereo in/out) and mono tracks (mono in, mono or stereo out).
+    const auto in  = layouts.getMainInputChannelSet();
+    const auto out = layouts.getMainOutputChannelSet();
+    const auto mono = juce::AudioChannelSet::mono();
+    const auto stereo = juce::AudioChannelSet::stereo();
+
+    if (out != mono && out != stereo)
+        return false;
+
+    return in == out || (in == mono && out == stereo);
 }
 
 void StuProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
@@ -107,21 +118,14 @@ void StuProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
     // Real-time audio thread: no allocation, locks, logging or file/network I/O here.
     juce::ScopedNoDenormals noDenormals;
 
-    const int currentMode = mode.load (std::memory_order_relaxed);
+    const bool trackMode = mode.load (std::memory_order_relaxed) == static_cast<int> (PluginMode::track);
 
-    if (currentMode == static_cast<int> (PluginMode::track))
-    {
-        gainPan.setTargets (volumeParam->load (std::memory_order_relaxed),
-                            panParam->load (std::memory_order_relaxed) / 100.0f);
+    chain.setParameters (volumeParam->load (std::memory_order_relaxed),
+                         panParam->load (std::memory_order_relaxed) / 100.0f);
 
-        if (lastProcessedMode != currentMode)
-            gainPan.snapToTargets();
-
-        gainPan.process (buffer);   // leaves the buffer untouched at 0 dB / centre
-    }
-
-    // Master mode: audio passes through completely unchanged.
-    lastProcessedMode = currentMode;
+    // Track mode: Volume/Pan (untouched at 0 dB / centre), then measure.
+    // Master mode: audio passes through unchanged and is measured.
+    chain.process (buffer, trackMode);
 }
 
 //==============================================================================
@@ -156,6 +160,64 @@ void StuProcessor::setSavedEditorSize (PluginMode m, juce::Point<int> size) noex
 }
 
 //==============================================================================
+void StuProcessor::updateTrackProperties (const TrackProperties& properties)
+{
+    {
+        const juce::ScopedLock sl (identityLock);
+
+        if (properties.name.has_value() && properties.name->trim().isNotEmpty())
+        {
+            identity.name = properties.name->trim();
+            identity.nameFromHost = true;
+        }
+
+        if (properties.colourARGB.has_value() && juce::Colour (*properties.colourARGB).getAlpha() > 0)
+        {
+            identity.colour = juce::Colour (*properties.colourARGB);
+            identity.colourFromHost = true;
+        }
+    }
+
+    ++identityVersion;
+}
+
+TrackIdentity StuProcessor::getTrackIdentity() const
+{
+    const juce::ScopedLock sl (identityLock);
+    return identity;
+}
+
+void StuProcessor::setUserTrackName (const juce::String& newName)
+{
+    {
+        const juce::ScopedLock sl (identityLock);
+
+        if (identity.nameFromHost || identity.name == newName.trim())
+            return;
+
+        identity.name = newName.trim().substring (0, 64);
+    }
+
+    ++identityVersion;
+    updateHostDisplay (ChangeDetails().withNonParameterStateChanged (true));
+}
+
+void StuProcessor::setUserTrackColour (juce::Colour newColour)
+{
+    {
+        const juce::ScopedLock sl (identityLock);
+
+        if (identity.colourFromHost || identity.colour == newColour)
+            return;
+
+        identity.colour = newColour;
+    }
+
+    ++identityVersion;
+    updateHostDisplay (ChangeDetails().withNonParameterStateChanged (true));
+}
+
+//==============================================================================
 void StuProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     auto state = parameters.copyState();
@@ -165,6 +227,10 @@ void StuProcessor::getStateInformation (juce::MemoryBlock& destData)
     state.setProperty (trackHProp,  trackHeight.load(),  nullptr);
     state.setProperty (masterWProp, masterWidth.load(),  nullptr);
     state.setProperty (masterHProp, masterHeight.load(), nullptr);
+
+    const auto id = getTrackIdentity();
+    state.setProperty (nameProp, id.name, nullptr);
+    state.setProperty (colourProp, id.colour.isTransparent() ? juce::String() : id.colour.toDisplayString (true), nullptr);
 
     if (auto xml = state.createXml())
         copyXmlToBinary (*xml, destData);
@@ -193,6 +259,20 @@ void StuProcessor::setStateInformation (const void* data, int sizeInBytes)
     masterHeight.store (readSize (masterHProp));
     mode.store (static_cast<int> (modeFromStateString (state.getProperty (modeProp, "track").toString())));
 
+    {
+        // The DAW's own name/colour (if it sends them) always win over saved ones.
+        const juce::ScopedLock sl (identityLock);
+
+        if (! identity.nameFromHost)
+            identity.name = state.getProperty (nameProp, "").toString().substring (0, 64);
+
+        const auto colourText = state.getProperty (colourProp, "").toString();
+
+        if (! identity.colourFromHost)
+            identity.colour = colourText.isNotEmpty() ? juce::Colour::fromString (colourText) : juce::Colour();
+    }
+
+    ++identityVersion;
     parameters.replaceState (state);
 
     sendChangeMessage();   // asynchronous: the editor (if open) updates on the message thread

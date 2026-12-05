@@ -73,6 +73,15 @@ The plug-in is 64-bit VST3 for Windows. Nothing else needs installing.
                   Volume and Pan knobs instead of the DAW's fader.
                   With Volume at 0 dB and Pan at C, the audio is not changed at all.
 
+  Track mode window:
+    - Name and colour: taken from your DAW automatically (Waveform sends both).
+      In DAWs that don't, click the name to type one and click the colour chip.
+    - Short-term: loudness of the last 3 seconds, in LUFS.
+    - Peak: highest level (dBFS). A red "CLIP" badge means the track hit 0 dBFS
+      or more; click the Peak box to clear it.
+    - Pan: where the track sits ("L 23", "C", "R 40").
+    - Width: 0 % = mono, 100 % = fully wide.
+
   * Master mode - put ONE on the master bus. It collects every Track-mode
                   instance and shows the 3D view of your mix.
                   (This first version is a preview: the 3D view is coming next.)

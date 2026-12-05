@@ -1,4 +1,5 @@
-# Builds Stu-Stu-Studio for Windows on every push, tests it with pluginval,
+# Builds Stu-Stu-Studio for Windows on every push, runs the unit tests,
+# tests the plug-in with pluginval,
 # and uploads the download "Stu-Stu-Studio-Windows" (GitHub serves it as a .zip).
 name: Build Windows
 
@@ -51,6 +52,10 @@ jobs:
       - name: Build (Release)
         shell: bash
         run: cmake --build "$BUILD_DIR" --config Release --parallel
+
+      - name: Run unit tests (measurements, Volume/Pan)
+        shell: bash
+        run: ./build/StuStuStudioTests_artefacts/Release/StuStuStudioTests.exe
 
       - name: Download pluginval
         shell: bash
