@@ -286,6 +286,9 @@ public:
             expect (shortcutFor ('r', false, false, false, false) == Shortcut::none);
             expect (shortcutFor ('4', false, false, false, false) == Shortcut::none);
             expect (shortcutFor (0, false, false, false, false) == Shortcut::none);
+            expect (shortcutFor ('?', false, false, false, true) == Shortcut::help);    // Shift+/ on most keyboards
+            expect (shortcutFor ('?', false, false, false, false) == Shortcut::help);
+            expect (shortcutFor ('?', true, false, false, true) == Shortcut::none);     // Ctrl+? stays the DAW's
         }
 
         //======================================================================

@@ -200,4 +200,20 @@ void Theme::drawLogo (juce::Graphics& g, juce::Rectangle<float> area)
                                 .withHeight (floor.getCentreY() - sphere.getBottom() + s * 0.02f),
                             s * 0.03f);
 }
+
+void Theme::drawToggleButton (juce::Graphics& g, juce::ToggleButton& button, bool isMouseOverButton, bool isButtonDown)
+{
+    const float h = (float) button.getHeight();
+    const float fontSize = h * 0.52f;
+    const float tick = fontSize * 1.15f;
+
+    drawTickBox (g, button, h * 0.12f, (h - tick) * 0.5f, tick, tick,
+                 button.getToggleState(), button.isEnabled(), isMouseOverButton, isButtonDown);
+
+    g.setColour (button.findColour (juce::ToggleButton::textColourId).withMultipliedAlpha (button.isEnabled() ? 1.0f : 0.5f));
+    g.setFont (font (fontSize));
+    g.drawFittedText (button.getButtonText(),
+                      button.getLocalBounds().withTrimmedLeft (juce::roundToInt (tick + h * 0.35f)).withTrimmedRight (2),
+                      juce::Justification::centredLeft, 2, 0.8f);
+}
 }

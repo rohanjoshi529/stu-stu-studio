@@ -15,6 +15,7 @@ namespace stu
 
         std::function<void()> onTitleClicked;
         std::function<void()> onSizeButtonClicked;
+        std::function<void()> onHelpClicked;
         std::function<void (PluginMode)> onModeChosen;
         std::function<void (int)> onChannelChosen;
 
@@ -41,7 +42,7 @@ namespace stu
 
         Title title;
         juce::ComboBox modeBox, channelBox;
-        juce::TextButton sizeButton { "Size" };
+        juce::TextButton sizeButton { "Size" }, helpButton { "?" };
         float uiScale = 1.0f;
 
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (HeaderBar)

@@ -60,7 +60,7 @@ MasterView::MasterView (StuProcessor& p)
 
     // 3D stage: camera presets and options.
     stage.setCameraPreset (stageState.camera, false);
-    stage.setOptions (stageState.depth, stageState.trails, showFps);
+    applyStageOptions();
     stage.onCameraPresetChosen = [this] (stage::CameraPreset preset) { stageState.camera = preset; saveStageState(); };
     stage.onTrailsToggled = [this] { stageState.trails = ! stageState.trails; saveStageState(); };
     stage.onDepthModeToggled = [this]
@@ -68,7 +68,7 @@ MasterView::MasterView (StuProcessor& p)
         stageState.depth = stageState.depth == stage::DepthMode::relative ? stage::DepthMode::absolute : stage::DepthMode::relative;
         saveStageState();
     };
-    stage.onFpsToggled = [this] { showFps = ! showFps; stage.setOptions (stageState.depth, stageState.trails, showFps); };
+    stage.onFpsToggled = [this] { showFps = ! showFps; applyStageOptions(); };
     stage.onTrackClicked = [this] (const stage::TrackId* id)
     {
         if (id != nullptr)
@@ -91,6 +91,50 @@ MasterView::MasterView (StuProcessor& p)
     toolsBar.onMonoToggled  = [this] { toggleMono(); };
     toolsBar.onTargetsMenu  = [this] { showTargetsMenu(); };
     toolsBar.onApplyAll     = [this] { applyAllTargets(); };
+
+    // Side panel: Tracks | Settings tabs.
+    for (auto* tab : { &tracksTab, &settingsTab })
+    {
+        tab->setRadioGroupId (4711);
+        tab->setClickingTogglesState (true);
+        tab->setColour (juce::TextButton::buttonOnColourId, Colours::panelOutline);
+        tab->setColour (juce::TextButton::textColourOnId, Colours::text);       // the open tab: bright
+        tab->setColour (juce::TextButton::textColourOffId, Colours::textDim);   // the other one: dimmed
+        tab->setWantsKeyboardFocus (false);
+        addChildComponent (*tab);
+    }
+
+    tracksTab.setToggleState (true, juce::dontSendNotification);
+    tracksTab.setTooltip ("Every connected track: click a row to highlight it, right-click for its target, "
+                          "the eye hides it from the 3D view");
+    settingsTab.setTooltip ("What the 3D view shows, the loudness target, target tolerances, Hold, low-power mode");
+    tracksTab.onClick   = [this] { showSettings = false; resized(); repaint(); };
+    settingsTab.onClick = [this] { showSettings = true;  resized(); repaint(); };
+    addChildComponent (settingsPanel);
+    settingsPanel.onChange = [this] (const SettingsPanel::Values& v)
+    {
+        stageState.depthSource = v.source;
+        stageState.depth = v.depth;
+        stageState.depthSpanDb = v.spanDb;
+        stageState.trails = v.trails;
+        stageState.lowPower = v.lowPower;
+        saveStageState();
+
+        mixTools.tolerance = v.tolerance;
+
+        if (mixTools.holdWindow != v.holdWindow)
+        {
+            mixTools.holdWindow = v.holdWindow;
+
+            if (v.holdWindow == tools::HoldWindow::sinceReset)
+            {
+                holds.clear();
+                holdResetMs = link::nowMs();
+            }
+        }
+
+        saveTools();
+    };
 
     // Side panel.
     trackList.onRowClicked = [this] (const stage::TrackId& id) { toggleHighlight (id); };
@@ -120,7 +164,31 @@ MasterView::~MasterView()
 void MasterView::saveStageState()
 {
     processor.setStageState (stageState);
-    stage.setOptions (stageState.depth, stageState.trails, showFps);
+    applyStageOptions();
+}
+
+SettingsPanel::Values MasterView::settingsValues() const
+{
+    SettingsPanel::Values v;
+    v.source = stageState.depthSource;
+    v.depth = stageState.depth;
+    v.spanDb = stageState.depthSpanDb;
+    v.tolerance = mixTools.tolerance;
+    v.holdWindow = mixTools.holdWindow;
+    v.trails = stageState.trails;
+    v.lowPower = stageState.lowPower;
+    return v;
+}
+
+void MasterView::applyStageOptions()
+{
+    stage::StageView::Options o;
+    o.depth = stageState.depth;
+    o.source = stageState.depthSource;
+    o.trails = stageState.trails;
+    o.showFps = showFps;
+    o.lowPower = stageState.lowPower;
+    stage.setOptions (o);
 }
 
 void MasterView::toggleHighlight (const stage::TrackId& id)
@@ -184,7 +252,9 @@ void MasterView::refresh()
     // 3D stage.
     stage::StageSettings settings;
     settings.depthMode = stageState.depth;
-    settings.trails = stageState.trails;
+    settings.trails = stageState.trails && ! stageState.lowPower;
+    settings.depthSource = stageState.depthSource;
+    settings.depthSpanDb = stageState.depthSpanDb;
     settings.hidden = stageState.hidden;
     settings.hasHighlight = hasHighlight;
     settings.highlighted = highlighted;
@@ -237,6 +307,13 @@ void MasterView::refresh()
     lines.add (reader.isSharedMemoryAvailable (ch) ? juce::String ("Shared memory: active")
                                                    : "Shared memory: unavailable (" + reader.getSharedMemoryProblem (ch) + ")");
 
+    const auto tabText = "Tracks (" + juce::String ((int) tracks.size()) + ")";
+
+    if (tracksTab.getButtonText() != tabText)
+        tracksTab.setButtonText (tabText);
+
+    settingsPanel.setValues (settingsValues());
+
     if (lines != footerLines)
     {
         footerLines = lines;
@@ -284,16 +361,28 @@ void MasterView::resized()
     {
         sideArea = area.removeFromRight (juce::jlimit (ipx (290.0f), ipx (440.0f), juce::roundToInt ((float) area.getWidth() * 0.3f)));
         auto inner = sideArea.reduced (ipx (8.0f), ipx (6.0f));
-        inner.removeFromTop (ipx (24.0f));                       // title
-        footerArea = inner.removeFromBottom (ipx (38.0f));
+        auto tabs = inner.removeFromTop (ipx (26.0f));             // Tracks | Settings
+        inner.removeFromTop (ipx (6.0f));
+        tracksTab.setBounds (tabs.removeFromLeft (tabs.getWidth() / 2).reduced (ipx (1.0f), 0));
+        settingsTab.setBounds (tabs.reduced (ipx (1.0f), 0));
+        tracksTab.setVisible (true);
+        settingsTab.setVisible (true);
+
+        footerArea = showSettings ? juce::Rectangle<int>() : inner.removeFromBottom (ipx (38.0f));
         trackList.setUiScale (s);
         trackList.setBounds (inner);
-        trackList.setVisible (true);
+        trackList.setVisible (! showSettings);
+        settingsPanel.setUiScale (s);
+        settingsPanel.setBounds (inner);
+        settingsPanel.setVisible (showSettings);
     }
     else
     {
         sideArea = {};
         trackList.setVisible (false);
+        settingsPanel.setVisible (false);
+        tracksTab.setVisible (false);
+        settingsTab.setVisible (false);
     }
 
     panelToggle->setBounds (area.removeFromRight (juce::jmax (10, ipx (14.0f))));
@@ -316,12 +405,8 @@ void MasterView::paint (juce::Graphics& g)
     g.setColour (Colours::panel);
     g.fillRect (sideArea);
 
-    auto title = sideArea.reduced (ipx (10.0f), ipx (6.0f)).removeFromTop (ipx (22.0f));
-    g.setColour (Colours::textDim);
-    g.setFont (Theme::font (px (12.0f), true));
-    g.drawText ("TRACKS  (" + juce::String ((int) tracks.size()) + ")", title, juce::Justification::centredLeft, false);
-    g.setFont (Theme::font (px (10.5f)));
-    g.drawText ("click: highlight   right-click: target", title, juce::Justification::centredRight, false);
+    if (showSettings)
+        return;
 
     auto footer = footerArea;
     const int lineH = footer.getHeight() / juce::jmax (1, footerLines.size());
@@ -792,6 +877,7 @@ void MasterView::saveSnapshot (const juce::String& wanted)
         st.pan = t.data.displayPan;
         st.width = t.data.displayWidth;
         st.levelDb = std::max (t.data.displayRmsDb[0], t.data.displayRmsDb[1]);
+        st.peakDb = std::max (t.data.peakHoldDb[0], t.data.peakHoldDb[1]);
         snap.tracks.push_back (st);
     }
 
@@ -957,7 +1043,8 @@ bool MasterView::handleShortcut (tools::Shortcut shortcut)
             return true;
         }
 
-        case Shortcut::fitToScreen:
+        case Shortcut::fitToScreen:   // fit and help: handled by the editor
+        case Shortcut::help:
         case Shortcut::none:
         default:
             return false;

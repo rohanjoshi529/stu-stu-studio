@@ -24,6 +24,9 @@ namespace
     const juce::Identifier stageTrailsProp  { "stageTrails" };
     const juce::Identifier stagePanelProp   { "stageSidePanel" };
     const juce::Identifier stageHiddenProp  { "stageHiddenTracks" };
+    const juce::Identifier stageSourceProp  { "stageDepthSource" };
+    const juce::Identifier stageSpanProp    { "stageDepthRangeDb" };
+    const juce::Identifier stageLowPowerProp { "stageLowPower" };
 
     const char* cameraName (stage::CameraPreset p)
     {
@@ -485,8 +488,7 @@ void StuProcessor::setStageState (const StageState& newState)
     {
         const juce::ScopedLock sl (stageLock);
 
-        if (newState.camera == stageState.camera && newState.depth == stageState.depth && newState.trails == stageState.trails
-            && newState.sidePanelOpen == stageState.sidePanelOpen && newState.hidden == stageState.hidden)
+        if (newState == stageState)
             return;
 
         stageState = newState;
@@ -552,6 +554,10 @@ void StuProcessor::getStateInformation (juce::MemoryBlock& destData)
         state.setProperty (stageTrailsProp, st.trails, nullptr);
         state.setProperty (stagePanelProp, st.sidePanelOpen, nullptr);
         state.setProperty (stageHiddenProp, hiddenToText (st.hidden), nullptr);
+        state.setProperty (stageSourceProp, st.depthSource == stage::DepthSource::rms ? "rms"
+                                              : (st.depthSource == stage::DepthSource::peak ? "peak" : "shortTermLufs"), nullptr);
+        state.setProperty (stageSpanProp, st.depthSpanDb, nullptr);
+        state.setProperty (stageLowPowerProp, st.lowPower, nullptr);
     }
 
     // Mixing tools: one <MixTools> child (targets, snapshots, ...).
@@ -602,6 +608,11 @@ void StuProcessor::setStateInformation (const void* data, int sizeInBytes)
         st.trails = static_cast<bool> (state.getProperty (stageTrailsProp, false));
         st.sidePanelOpen = static_cast<bool> (state.getProperty (stagePanelProp, true));
         st.hidden = hiddenFromText (state.getProperty (stageHiddenProp, "").toString());
+        const auto source = state.getProperty (stageSourceProp, "shortTermLufs").toString();
+        st.depthSource = source == "rms" ? stage::DepthSource::rms
+                                         : (source == "peak" ? stage::DepthSource::peak : stage::DepthSource::shortTermLufs);
+        st.depthSpanDb = juce::jlimit (6.0f, 60.0f, static_cast<float> (state.getProperty (stageSpanProp, stage::defaultDepthSpanDb)));
+        st.lowPower = static_cast<bool> (state.getProperty (stageLowPowerProp, false));
 
         const auto toolsTree = state.getChildWithName (tools::xml::root);
         const auto toolsXml = toolsTree.isValid() ? toolsTree.createXml() : nullptr;

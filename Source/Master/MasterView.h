@@ -6,6 +6,7 @@
 #include "MasterStrip.h"
 #include "TrackList.h"
 #include "ToolsBar.h"
+#include "SettingsPanel.h"
 #include "MixTools.h"
 #include "Stage/StageView.h"
 
@@ -27,7 +28,8 @@ namespace stu
 
         void paint (juce::Graphics&) override;
         void resized() override;
-        void setCoveredByOverlay (bool covered) override   { stage.setPaused (covered); }
+        /** An OpenGL view can't be drawn over, so it is hidden while the About box or the help is open. */
+        void setCoveredByOverlay (bool covered) override   { stage.setPaused (covered); stage.setVisible (! covered); }
         bool handleShortcut (tools::Shortcut) override;
 
         static constexpr int autoCollapseWidth = 900;
@@ -47,6 +49,8 @@ namespace stu
         void refresh();
         void updateCoverage (const MeterValues&);
         void saveStageState();
+        void applyStageOptions();
+        SettingsPanel::Values settingsValues() const;
         void toggleSidePanel();
         void toggleHighlight (const stage::TrackId&);
         bool isSidePanelOpen() const;
@@ -75,6 +79,9 @@ namespace stu
         TrackList trackList;
         MasterStrip strip;
         ToolsBar toolsBar;
+        SettingsPanel settingsPanel { processor };
+        juce::TextButton tracksTab { "Tracks" }, settingsTab { "Settings" };
+        bool showSettings = false;
         std::unique_ptr<PanelToggle> panelToggle;
 
         StageState stageState;

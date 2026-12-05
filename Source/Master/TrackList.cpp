@@ -29,9 +29,20 @@ namespace
 
 //==============================================================================
 /** The rows (inside the scrolling viewport). */
-struct TrackList::Rows final : public juce::Component
+struct TrackList::Rows final : public juce::Component, public juce::TooltipClient
 {
     explicit Rows (TrackList& o) : owner (o) {}
+
+    juce::String getTooltip() override
+    {
+        const auto p = getMouseXYRelative();
+        Column c;
+
+        if (rowAt (p.y) >= (int) owner.tracks.size() || ! owner.columnAt (p.x, c))
+            return {};
+
+        return columnTooltip (c, false);
+    }
 
     void paint (juce::Graphics& g) override   { owner.paintRows (g); }
 
@@ -225,6 +236,39 @@ void TrackList::sortTracks()
 
         return ascending ? key (a) < key (b) : key (a) > key (b);
     });
+}
+
+juce::String TrackList::columnTooltip (Column c, bool title)
+{
+    juce::String text;
+
+    switch (c)
+    {
+        case Column::colour:     text = "The track's colour (from your DAW, or picked in the track's own window)."; break;
+        case Column::name:       text = "The track's name. Click a row to highlight its sphere; right-click to set a target."; break;
+        case Column::loudness:   text = "Short-term loudness (LUFS, last 3 seconds): how loud the track sounds."; break;
+        case Column::peak:       text = "Highest sample level recently (dBFS). 0 or above = clipping."; break;
+        case Column::pan:        text = "Where the track sits left/right, measured from its sound (L100 .. C .. R100)."; break;
+        case Column::width:      text = "Stereo width: 0% = a single point (mono), 100% = fully spread."; break;
+        case Column::eye:        text = "Click the eye to hide or show this track in the 3D view (saved with the project)."; break;
+        case Column::volume:     text = "Volume of the Stu-Stu-Studio plug-in on that track. Drag up/down to change it "
+                                        "(Shift = fine), double-click for 0 dB."; break;
+        case Column::panSetting: text = "Pan of the Stu-Stu-Studio plug-in on that track. Drag up/down to change it "
+                                        "(Shift = fine), double-click for centre."; break;
+        case Column::route:      text = "How the track reaches this Master: 'same DAW' or 'shared memory' (another program)."; break;
+    }
+
+    if (title && isSortable (c))
+        text << " Click the title to sort.";
+
+    return text;
+}
+
+juce::String TrackList::getTooltip()
+{
+    Column c;
+    const auto p = getMouseXYRelative();
+    return p.y < headerHeight && columnAt (p.x, c) ? columnTooltip (c, true) : juce::String();
 }
 
 bool TrackList::columnAt (int x, Column& column) const

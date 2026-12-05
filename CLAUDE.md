@@ -8,7 +8,12 @@ Guidance for Claude (and any developer) working on this repository.
 - Branding: every window's header shows **"Stu-Stu-Studio"** with **"Designed by R.J."**
   beneath it. Clicking the title opens an About box with the version.
   Manufacturer name in DAWs: **R.J.** Category: Analyzer.
-- Current version: see `project(... VERSION ...)` in `CMakeLists.txt` (0.1.0).
+- Current version: see `project(... VERSION ...)` in `CMakeLists.txt` (1.0.0). The release
+  workflow checks that a pushed tag `vX.Y.Z` matches it.
+- **Licence: GNU AGPLv3** (`LICENSE`), because JUCE is used under its AGPLv3 option. The repo
+  must stay public and every release must have its source. Third-party notices: `CREDITS.txt`
+  (JUCE, VST3 SDK (MIT), GLEW/Mesa/Khronos, HarfBuzz, SheenBidi, zlib, libpng, jpeglib, FLAC,
+  Ogg Vorbis). The About box shows the licence and source link.
 
 ## One plug-in, two modes (and why)
 A plug-in on the master bus only receives the summed stereo mix, and VST3 plug-ins cannot
@@ -131,6 +136,8 @@ track is mono in / stereo out) → Volume & Pan (Track mode only) → measure.
 - `Tests/StageTests.cpp`: pan/loudness/level mapping, depth lines, camera projection and glides,
   picking, label non-overlap, model positions (relative/absolute), buses/stale/hidden/highlight,
   2 s clip ring, 3 s trails, forgetting tracks.
+- `Tests/PluginTests.cpp` (`StuStuStudioPluginTests`, juce_audio_utils + juce_opengl): the whole
+  plug-in driven like a DAW (see Building and testing). `StuProcessor::runLinkTickForTests`.
 - `Tests/MixToolsTests.cpp`: target change/label/tolerance, apply plan + range limits, pan nudge
   convergence, hold averages (energy, weighted pan, windows, reset), crowding, L/R weight, mono
   loss (centred / wide / phase), shortcuts (plain keys only), saved state round trip + junk,
@@ -248,13 +255,41 @@ track is mono in / stereo out) → Volume & Pan (Track mode only) → measure.
 - Parameter IDs (`volume`, `pan`) and state property names must never change, or saved
   projects break. Add new ones instead.
 
+## Settings, help, tooltips, low power (1.0)
+- Master side panel has two tabs: **Tracks** and **Settings** (`Source/Master/SettingsPanel.*`):
+  depth source (short-term LUFS / RMS / held peak — `stage::DepthSource`), relative/absolute,
+  depth range 18/24/30/40/48 dB (`depthRangeFor (mode, span)`), loudness target, target
+  tolerances, Hold window, trails, **Low power** (30 fps via a timer instead of continuous
+  repainting, no glow, no trails). State: `stageDepthSource`, `stageDepthRangeDb`, `stageLowPower`.
+  Snapshots also store `peak`.
+- **Help overlay** (`Source/Shared/HelpOverlay.*`): `?` key (Shift allowed) / F1 / the header's
+  `?` button; plain-language sections per mode (`HelpOverlay::sectionsFor`); hides the 3D stage
+  while shown (`ModeView::setCoveredByOverlay`).
+- **Tooltips on every control** (tested): the stage (`StageView::getTooltip`: overlay buttons,
+  spheres, background) and the track list columns/titles (`TrackList::columnTooltip`) too.
+- The header title never truncates: the Ch/Mode/Size boxes narrow (to 70%) first, then the
+  text shrinks.
+
+## Release
+- `packaging/installer.iss` (Inno Setup 6): product "Stu-Stu-Studio", publisher "Stu-Stu-Studio,
+  designed by R.J.", VST3 into `{commoncf64}\VST3`, stand-alone + StuSim + guide into
+  Program Files, Start-menu shortcuts, uninstaller. Never change its `AppId`. Unsigned.
+- Docs shipped: `packaging/How-to-mix-with-Stu-Stu-Studio.html` (one-page guide + per-DAW
+  placement), `packaging/README-INSTALL.txt`, `LICENSE.txt`, `CREDITS.txt`.
+  `TESTING-CHECKLIST.md` = manual checks per DAW (items marked "please confirm" are unverified).
+- Pushing a tag `v*` makes the workflow publish a GitHub Release with
+  `Stu-Stu-Studio-X.Y.Z-Setup.exe` and `Stu-Stu-Studio-X.Y.Z-Windows.zip`.
+
 ## Building and testing
 - **The owner (R.J.) has no local developer tools.** All building and testing happens in
   **GitHub Actions** (`.github/workflows/build-windows.yml`, on `windows-latest`) or in
   Claude's cloud environment. Never ask the owner to install or run build tools.
-- Every push: Release build → **unit tests** → **pluginval strictness 10** on the VST3 → artifact
-  **Stu-Stu-Studio-Windows** (downloads as `Stu-Stu-Studio-Windows.zip`) containing the
-  `.vst3`, `Standalone/Stu-Stu-Studio.exe`, `StuSim/StuSim.exe` and `README-INSTALL.txt`.
+- Every push: Release build → **unit tests** → **plug-in tests** (`StuStuStudioPluginTests`:
+  CPU, sample-rate/block-size changes, offline render, state round trip, 140 tracks, deleting
+  tracks mid-playback, window sizes/overlaps/tooltips/help) → **pluginval strictness 10**
+  (in-process, then 3 random-order rounds) → installer → artifacts **Stu-Stu-Studio-Windows**
+  (`.vst3`, `Standalone/`, `StuSim/`, guide, README-INSTALL, LICENSE, CREDITS) and
+  **Stu-Stu-Studio-Installer**.
 - In a Linux cloud environment you can compile with CMake + Ninja (needs the usual JUCE
   Linux dev packages) and run the Linux pluginval under `xvfb-run` to catch errors before
   pushing.
@@ -267,4 +302,5 @@ track is mono in / stereo out) → Volume & Pan (Track mode only) → measure.
 - **Plan first:** for bigger steps, show the owner the plan and wait for "go" before coding.
 - **Explain things in plain language** — the owner is not a developer.
 - **After every change, tell the owner which zip to download** (currently
-  `Stu-Stu-Studio-Windows.zip` from the latest green "Build Windows" run on GitHub Actions).
+  `Stu-Stu-Studio-Windows.zip` or `Stu-Stu-Studio-Installer.zip` from the latest green
+  "Build Windows" run on GitHub Actions; releases: the GitHub Releases page).

@@ -9,7 +9,8 @@ void StageModel::update (const std::vector<link::LinkedTrack>& tracks, std::uint
 
     auto& s = snapshot;
     s.depthMode = settings.depthMode;
-    s.range = depthRangeFor (settings.depthMode);
+    s.depthSource = settings.depthSource;
+    s.range = depthRangeFor (settings.depthMode, settings.depthSpanDb);
     s.trails = settings.trails;
     s.monoFold = settings.monoFold;
     s.holdTag = settings.holdTag;
@@ -19,6 +20,18 @@ void StageModel::update (const std::vector<link::LinkedTrack>& tracks, std::uint
     const auto isInactive = [] (const link::LinkedTrack& t)
     {
         return t.stale || (t.data.flags & (link::flagBypassed | link::flagNoAudio)) != 0;
+    };
+
+    // The measure that decides front / back.
+    const auto measure = [&settings] (const link::LinkedTrack& t)
+    {
+        switch (settings.depthSource)
+        {
+            case DepthSource::rms:  return std::max (t.data.displayRmsDb[0], t.data.displayRmsDb[1]);
+            case DepthSource::peak: return std::max (t.data.peakHoldDb[0], t.data.peakHoldDb[1]);   // held peak (1.5 s): steadier than the 20 ms peak
+            case DepthSource::shortTermLufs:
+            default:                return t.data.displayShortTermLufs;
+        }
     };
 
     // Relative mode: 0 dB = the loudest visible, active track. Buses are skipped (they
@@ -31,7 +44,7 @@ void StageModel::update (const std::vector<link::LinkedTrack>& tracks, std::uint
             continue;
 
         auto& target = (t.data.flags & link::flagBus) != 0 ? loudestBus : loudest;
-        target = std::max (target, t.data.displayShortTermLufs);
+        target = std::max (target, measure (t));
     }
 
     s.referenceLufs = loudest > -99.0f ? loudest : loudestBus;
@@ -70,9 +83,11 @@ void StageModel::update (const std::vector<link::LinkedTrack>& tracks, std::uint
         st.dimmed = settings.hasHighlight && ! st.highlighted;
 
         st.lufs = t.data.displayShortTermLufs;
+        const float m = measure (t);
         st.depthValue = settings.depthMode == DepthMode::relative
-                          ? (st.lufs > -99.0f && s.referenceLufs > -99.0f ? st.lufs - s.referenceLufs : -100.0f)
-                          : st.lufs;
+                          ? (m > -99.0f && s.referenceLufs > -99.0f ? m - s.referenceLufs : -100.0f)
+                          : (m > -99.0f ? m : -100.0f);
+        st.depthNoMono = st.depthValue;
         st.levelDb = std::max (t.data.displayRmsDb[0], t.data.displayRmsDb[1]);
         st.peakHoldDb = std::max (t.data.peakHoldDb[0], t.data.peakHoldDb[1]);
         st.pan = t.data.displayPan;
@@ -122,9 +137,13 @@ void StageModel::update (const std::vector<link::LinkedTrack>& tracks, std::uint
         if (const auto target = settings.targets.find (id); target != settings.targets.end())
         {
             const auto check = tools::checkTarget (st.lufs, st.pan, target->second, settings.tolerance);
-            const float depth = settings.depthMode == DepthMode::relative
-                                  ? (s.referenceLufs > -99.0f ? target->second.lufs - s.referenceLufs : -100.0f)
-                                  : target->second.lufs;
+            // The ghost sits where the track would be after the change (level changes move
+            // LUFS, RMS and peak alike). Without a signal: place it by its LUFS.
+            const float depth = check.valid && st.depthNoMono > -99.0f
+                                  ? st.depthNoMono + check.deltaDb
+                                  : (settings.depthMode == DepthMode::relative
+                                       ? (s.referenceLufs > -99.0f ? target->second.lufs - s.referenceLufs : -100.0f)
+                                       : target->second.lufs);
             st.hasTarget = true;
             st.targetRadius = loudnessToRadius (depth, s.range, g);
             st.targetPosition = { panToX (target->second.pan, g), st.columnHeight + st.targetRadius, loudnessToZ (depth, s.range, g) };
@@ -161,19 +180,24 @@ void StageModel::updateTools (const StageSettings& settings)
         // Relative mode: the snapshot's own loudest track is its 0 dB (compares the layout).
         float snapReference = -100.0f;
 
+        const auto valueOf = [&s] (const tools::SnapshotTrack& t)
+        {
+            return s.depthSource == DepthSource::rms ? t.levelDb : (s.depthSource == DepthSource::peak ? t.peakDb : t.lufs);
+        };
+
         for (const auto& t : settings.overlay->tracks)
             if (settings.hidden.count (t.id) == 0)
-                snapReference = std::max (snapReference, t.lufs);
+                snapReference = std::max (snapReference, valueOf (t));
 
         for (const auto& t : settings.overlay->tracks)
         {
-            if (settings.hidden.count (t.id) > 0 || t.lufs <= -99.0f)
+            if (settings.hidden.count (t.id) > 0 || valueOf (t) <= -99.0f)
                 continue;
 
             GhostTrack gh;
             gh.id = t.id;
             gh.colourARGB = t.colourARGB;
-            const float depth = s.depthMode == DepthMode::relative ? t.lufs - snapReference : t.lufs;
+            const float depth = s.depthMode == DepthMode::relative ? valueOf (t) - snapReference : valueOf (t);
             gh.radius = loudnessToRadius (depth, s.range, g);
             gh.stretch = widthToStretch (t.width, g);
             gh.position = { panToX (t.pan, g), levelToHeight (t.levelDb, g) + gh.radius, loudnessToZ (depth, s.range, g) };

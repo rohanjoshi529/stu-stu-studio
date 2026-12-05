@@ -27,6 +27,7 @@ StageView::StageView()
 
 StageView::~StageView()
 {
+    frameTimer.stopTimer();
     stopTimer();
     cancelPendingUpdate();
     context.detach();
@@ -70,14 +71,22 @@ void StageView::setCameraPreset (CameraPreset p, bool animate)
     layOutButtons();
 }
 
-void StageView::setOptions (DepthMode d, bool trailsOn, bool fps)
+void StageView::setOptions (const Options& o)
 {
-    depthMode = d;
-    trails = trailsOn;
+    depthMode = o.depth;
+    depthSource = o.source;
+    trails = o.trails && ! o.lowPower;
 
     {
         const juce::ScopedLock sl (lock);
-        showFps = fps;
+        showFps = o.showFps;
+        lowPowerFrame = o.lowPower;
+    }
+
+    if (lowPower != o.lowPower)
+    {
+        lowPower = o.lowPower;
+        updateRendering();
     }
 
     layOutButtons();
@@ -100,7 +109,19 @@ void StageView::updateRendering()
 {
     // Render continuously (up to the screen's refresh rate, normally 60 fps) only while visible.
     const bool run = isShowing() && ! paused && ! failed.load();
-    context.setContinuousRepainting (run);
+    context.setContinuousRepainting (run && ! lowPower);
+
+    if (run && lowPower)
+    {
+        frameTimer.context = &context;
+
+        if (! frameTimer.isTimerRunning())
+            frameTimer.startTimerHz (30);
+    }
+    else
+    {
+        frameTimer.stopTimer();
+    }
 
     if (run && showingSinceMs <= 0.0)
         showingSinceMs = juce::Time::getMillisecondCounterHiRes();
@@ -173,7 +194,8 @@ void StageView::layOutButtons()
     add (buttonTop,   "Top",   ! userMovedCamera && preset == CameraPreset::top);
     add (buttonFree,  "Free 3D", userMovedCamera || preset == CameraPreset::free);
     add (buttonTrails, "Trails", trails);
-    add (buttonDepth, depthMode == DepthMode::relative ? "Relative dB" : "Absolute LUFS", false);
+    add (buttonDepth, depthMode == DepthMode::relative ? juce::String ("Relative dB")
+                                                       : (depthSource == DepthSource::shortTermLufs ? "Absolute LUFS" : "Absolute dBFS"), false);
     add (buttonFps,   "fps", showFps);
 
     // Camera presets on the left, options on the right (wrapping to a second row if narrow).
@@ -312,7 +334,13 @@ void StageView::dragTargetTo (juce::Point<float> p)
             const auto& g = shared.geometry;
             const float pan = std::round (xToPan (hit.x, g) * 100.0f) / 100.0f;   // whole pan points
             const float depth = zToLoudness (hit.z, shared.range, g);
-            const float lufs = shared.depthMode == DepthMode::relative ? depth + juce::jmax (-70.0f, shared.referenceLufs) : depth;
+            // The level change is the depth change (LUFS, RMS and peak all move with gain).
+            float lufs = 0.0f;
+
+            if (t.lufs > -99.0f && t.depthNoMono > -99.0f)
+                lufs = t.lufs + (depth - t.depthNoMono);
+            else
+                lufs = shared.depthMode == DepthMode::relative ? depth + juce::jmax (-70.0f, shared.referenceLufs) : depth;
 
             target.pan = pan;
             target.lufs = std::round (lufs * 10.0f) / 10.0f;
@@ -327,6 +355,33 @@ void StageView::dragTargetTo (juce::Point<float> p)
 
     if (found && onTargetDragged)
         onTargetDragged (dragTargetId, target);
+}
+
+juce::String StageView::getTooltip()
+{
+    const auto p = getMouseXYRelative().toFloat();
+
+    switch (buttonAt (p))
+    {
+        case buttonFront:  return "Front view (key 1): look at the stage like an audience. Left/right = pan, near/far = loudness.";
+        case buttonTop:    return "Top view (key 2): look straight down - a flat map of pan against loudness, with exact numbers.";
+        case buttonFree:   return "Free 3D view (key 3). Drag on the stage to turn it, use the mouse wheel to zoom.";
+        case buttonTrails: return isLowPower() ? juce::String ("Trails are switched off while Low power is on (see Settings).")
+                                               : juce::String ("Trails: each sphere leaves a fading line showing where it moved in the last 3 seconds.");
+        case buttonDepth:  return "Relative: the loudest track is at the front (0 dB) and the others sit behind it by how much quieter "
+                                  "they are. Absolute: front/back shows the real level. Click to switch.";
+        case buttonFps:    return "Show how many frames per second the 3D view draws.";
+        default: break;
+    }
+
+    if (failed.load())
+        return {};
+
+    if (const auto* t = pickTrack (p))
+        return t->name + ": click to highlight it, double-click to zoom in on it, right-click (or press T) to set a target, "
+                         "drag its target ghost to move the target.";
+
+    return "The 3D stage. Drag to turn it, mouse wheel to zoom, Front / Top to go back to a preset view. Press ? for help.";
 }
 
 //==============================================================================
@@ -606,6 +661,8 @@ void StageView::renderOpenGL()
 
         if (showFps)
             frame.fpsText = fpsText;
+
+        frame.lowPower = lowPowerFrame;
 
         capture = std::move (captureCallback);
         captureCallback = nullptr;

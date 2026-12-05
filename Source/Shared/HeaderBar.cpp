@@ -28,13 +28,20 @@ void HeaderBar::Title::paint (juce::Graphics& g)
     const bool hover = isMouseOver (true);
     auto titleArea = area.removeFromTop (h * 0.56f);
 
+    // Never cut the name short: if the window is narrow, the text gets smaller instead.
+    const auto fitted = [&area] (juce::String text, float wanted, bool bold)
+    {
+        const float w = juce::GlyphArrangement::getStringWidth (Theme::font (wanted, bold), text);
+        return w > area.getWidth() - 2.0f ? wanted * juce::jmax (0.3f, (area.getWidth() - 2.0f) / w) : wanted;
+    };
+
     g.setColour (hover ? Colours::accent : Colours::text);
-    g.setFont (Theme::font (h * 0.40f, true));
-    g.drawFittedText (branding::pluginName, titleArea.toNearestInt(), juce::Justification::bottomLeft, 1, 0.75f);
+    g.setFont (Theme::font (fitted (branding::pluginName, h * 0.40f, true), true));
+    g.drawText (branding::pluginName, titleArea, juce::Justification::bottomLeft, false);
 
     g.setColour (Colours::textDim);
-    g.setFont (Theme::font (h * 0.27f));
-    g.drawFittedText (branding::designedBy, area.toNearestInt(), juce::Justification::topLeft, 1, 0.75f);
+    g.setFont (Theme::font (fitted (branding::designedBy, h * 0.27f, false)));
+    g.drawText (branding::designedBy, area, juce::Justification::topLeft, false);
 }
 
 void HeaderBar::Title::mouseUp (const juce::MouseEvent& e)
@@ -74,6 +81,11 @@ HeaderBar::HeaderBar()
     sizeButton.setTooltip ("Window size: 50% to 300%, or fit to screen. You can also drag the bottom-right corner.");
     sizeButton.onClick = [this] { if (onSizeButtonClicked) onSizeButtonClicked(); };
     addAndMakeVisible (sizeButton);
+
+    helpButton.setTooltip ("Help: what everything means, in plain language (shortcut: ?)");
+    helpButton.onClick = [this] { if (onHelpClicked) onHelpClicked(); };
+    helpButton.setWantsKeyboardFocus (false);
+    addAndMakeVisible (helpButton);
 }
 
 void HeaderBar::setMode (PluginMode m)
@@ -117,18 +129,26 @@ void HeaderBar::resized()
         return r.withSizeKeepingCentre (r.getWidth(), controlH).withY (area.getCentreY() - controlH / 2);
     };
 
-    sizeButton.setBounds (centreV (area.removeFromRight (juce::roundToInt (52.0f * s))));
+    // The title comes first: in a narrow window the boxes get narrower (down to 70%) before
+    // the title text has to shrink.
+    const float titleH = (float) area.getHeight();
+    const int textW = juce::jmax (juce::GlyphArrangement::getStringWidthInt (Theme::font (titleH * 0.40f, true), "Stu-Stu-Studio"),
+                                  juce::GlyphArrangement::getStringWidthInt (Theme::font (titleH * 0.27f), "Designed by R.J."));
+    const int titleNeed = juce::roundToInt (titleH * 1.18f) + textW + 4;
+    const float boxesW = (52.0f + 88.0f + 66.0f) * s, fixedW = (float) (controlH + 4 * gap);
+    const float squeeze = juce::jlimit (0.7f, 1.0f, ((float) area.getWidth() - fixedW - (float) titleNeed) / boxesW);
+
+    sizeButton.setBounds (centreV (area.removeFromRight (juce::roundToInt (52.0f * s * squeeze))));
     area.removeFromRight (gap);
-    modeBox.setBounds (centreV (area.removeFromRight (juce::roundToInt (88.0f * s))));
+    helpButton.setBounds (centreV (area.removeFromRight (controlH)));
     area.removeFromRight (gap);
-    channelBox.setBounds (centreV (area.removeFromRight (juce::roundToInt (66.0f * s))));
+    modeBox.setBounds (centreV (area.removeFromRight (juce::roundToInt (88.0f * s * squeeze))));
+    area.removeFromRight (gap);
+    channelBox.setBounds (centreV (area.removeFromRight (juce::roundToInt (66.0f * s * squeeze))));
 
     area.removeFromRight (gap);
 
     // Title: as wide as its text needs (so clicks off to the right don't open About).
-    const float titleH = (float) area.getHeight();
-    const int textW = juce::jmax (juce::GlyphArrangement::getStringWidthInt (Theme::font (titleH * 0.40f, true), "Stu-Stu-Studio"),
-                                  juce::GlyphArrangement::getStringWidthInt (Theme::font (titleH * 0.27f), "Designed by R.J."));
-    title.setBounds (area.withWidth (juce::jmin (area.getWidth(), juce::roundToInt (titleH * 1.18f) + textW + 4)));
+    title.setBounds (area.withWidth (juce::jmin (area.getWidth(), titleNeed)));
 }
 }

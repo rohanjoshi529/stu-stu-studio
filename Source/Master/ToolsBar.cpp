@@ -38,6 +38,9 @@ ToolsBar::ToolsBar()
     }
 
     nameEditor.setInputRestrictions (40);
+    nameEditor.setTooltip ("Type a name for this snapshot (for example \"Verse\"), then press Enter. Esc cancels.");
+    saveButton.setTooltip ("Save the snapshot (Enter)");
+    cancelButton.setTooltip ("Don't save (Esc)");
     nameEditor.setColour (juce::TextEditor::textColourId, Colours::text);
     nameEditor.setColour (juce::TextEditor::backgroundColourId, Colours::background);
     nameEditor.setColour (juce::TextEditor::outlineColourId, Colours::panelOutline);

@@ -24,6 +24,8 @@ namespace stu::stage
     struct StageSettings
     {
         DepthMode depthMode = DepthMode::relative;
+        DepthSource depthSource = DepthSource::shortTermLufs;
+        float depthSpanDb = defaultDepthSpanDb;
         bool trails = false;
         std::set<TrackId> hidden;          // tracks the user switched off (eye icon)
         bool hasHighlight = false;         // a row clicked in the side panel
@@ -58,7 +60,8 @@ namespace stu::stage
         float peakHoldHeight = 0.0f;    // peak-hold mark on the column
 
         float lufs = -100.0f;           // short-term (smoothed)
-        float depthValue = -100.0f;     // what decides front/back (relative dB or LUFS)
+        float depthValue = -100.0f;     // what decides front/back (relative dB, or absolute LUFS / dBFS)
+        float depthNoMono = -100.0f;    // the same before Mono fold moved it
         float levelDb = -100.0f;        // column level (RMS, dBFS)
         float peakHoldDb = -100.0f;
         float pan = 0.0f, width = 0.0f;
@@ -109,9 +112,11 @@ namespace stu::stage
         std::vector<StageTrack> tracks;
         StageGeometry geometry;
         DepthMode depthMode = DepthMode::relative;
+        DepthSource depthSource = DepthSource::shortTermLufs;
         DepthRange range = depthRangeFor (DepthMode::relative);
-        float referenceLufs = -100.0f;  // the loudest track (relative mode's 0 dB)
+        float referenceLufs = -100.0f;  // the loudest track (relative mode's 0 dB), in the depth measure
         bool trails = false;
+        bool lowPower = false;          // no glow (set by the view)
         juce::String banner;            // e.g. the coverage warning, shown over the stage
         std::uint64_t serial = 0;       // goes up with every update
 

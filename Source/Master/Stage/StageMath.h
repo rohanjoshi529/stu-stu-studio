@@ -119,11 +119,18 @@ namespace stu::stage
         float frontDb, backDb;   // values at the front and back edge
     };
 
-    /** Relative: 0 dB (the loudest track) at the front, -30 dB at the back.
-        Absolute: -6 LUFS at the front, -36 LUFS at the back. */
-    inline DepthRange depthRangeFor (DepthMode m) noexcept
+    /** What decides front / back. */
+    enum class DepthSource : int { shortTermLufs = 0, rms = 1, peak = 2 };
+
+    constexpr float defaultDepthSpanDb = 30.0f;
+    constexpr float depthSpanChoices[] { 18.0f, 24.0f, 30.0f, 40.0f, 48.0f };
+
+    /** Relative: 0 dB (the loudest track) at the front, -span dB at the back (default -30).
+        Absolute: -6 at the front, -6 - span at the back (LUFS, or dBFS for RMS / peak). */
+    inline DepthRange depthRangeFor (DepthMode m, float spanDb = defaultDepthSpanDb) noexcept
     {
-        return m == DepthMode::relative ? DepthRange { 0.0f, -30.0f } : DepthRange { -6.0f, -36.0f };
+        spanDb = std::clamp (spanDb, 6.0f, 60.0f);
+        return m == DepthMode::relative ? DepthRange { 0.0f, -spanDb } : DepthRange { -6.0f, -6.0f - spanDb };
     }
 
     constexpr float depthLineStepDb = 6.0f;

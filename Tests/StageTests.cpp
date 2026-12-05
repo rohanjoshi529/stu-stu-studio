@@ -264,6 +264,101 @@ public:
             expect (model.getSnapshot().tracks[0].trail.empty());
         }
 
+        beginTest ("Settings: depth range and what drives depth (short-term LUFS / RMS / peak)");
+        {
+            expectWithinAbsoluteError (depthRangeFor (DepthMode::relative, 18.0f).backDb, -18.0f, 1.0e-4f);
+            expectWithinAbsoluteError (depthRangeFor (DepthMode::absolute, 48.0f).frontDb, -6.0f, 1.0e-4f);
+            expectWithinAbsoluteError (depthRangeFor (DepthMode::absolute, 48.0f).backDb, -54.0f, 1.0e-4f);
+            expectWithinAbsoluteError (depthRangeFor (DepthMode::relative, 1000.0f).backDb, -60.0f, 1.0e-4f);   // clamped
+
+            StageModel model;
+            StageSettings settings;
+            // A: quieter in LUFS but hotter in RMS and peak than B.
+            std::vector<link::LinkedTrack> tracks { makeTrack (1, "A", -20.0f, 0.0f, 0.0f, -8.0f, -1.0f),
+                                                    makeTrack (2, "B", -14.0f, 0.0f, 0.0f, -18.0f, -12.0f) };
+
+            settings.depthSpanDb = 18.0f;
+            model.update (tracks, 1000, settings);
+            expectWithinAbsoluteError (find (model.getSnapshot(), "A")->depthValue, -6.0f, 1.0e-4f);
+            expectWithinAbsoluteError (find (model.getSnapshot(), "A")->position.z, g.halfDepth - 2.0f * g.halfDepth * (6.0f / 18.0f), 1.0e-3f);
+
+            settings.depthSource = DepthSource::rms;
+            model.update (tracks, 1033, settings);
+            expectWithinAbsoluteError (find (model.getSnapshot(), "A")->depthValue, 0.0f, 1.0e-4f);     // loudest by RMS
+            expectWithinAbsoluteError (find (model.getSnapshot(), "B")->depthValue, -10.0f, 1.0e-4f);
+
+            settings.depthSource = DepthSource::peak;
+            model.update (tracks, 1066, settings);
+            expectWithinAbsoluteError (find (model.getSnapshot(), "B")->depthValue, -11.0f, 1.0e-4f);   // held peaks -1 vs -12
+
+            settings.depthMode = DepthMode::absolute;
+            model.update (tracks, 1100, settings);
+            expectWithinAbsoluteError (find (model.getSnapshot(), "A")->depthValue, -1.0f, 1.0e-4f);
+        }
+
+        beginTest ("Speed: 64 and 128 tracks (trails, targets, labels) fit easily in a 60 fps frame");
+        {
+            for (int count : { 64, 128 })
+            {
+                StageModel model;
+                StageSettings settings;
+                settings.trails = true;
+                std::vector<link::LinkedTrack> tracks;
+                juce::Random rnd (5);
+
+                for (int i = 0; i < count; ++i)
+                {
+                    auto t = makeTrack ((std::uint8_t) 0, "Track", -10.0f - 25.0f * rnd.nextFloat(), rnd.nextFloat() * 2.0f - 1.0f,
+                                        rnd.nextFloat());
+                    t.data.id[0] = (std::uint8_t) i;
+                    t.data.id[1] = 0x5a;
+                    juce::String ("Track " + juce::String (i + 1)).copyToUTF8 (t.data.name, sizeof (t.data.name));
+                    tracks.push_back (t);
+
+                    TrackId id {};
+                    std::memcpy (id.data(), t.data.id, id.size());
+                    settings.targets[id] = { t.data.shortTermLufs + 2.0f, 0.0f };
+                }
+
+                std::uint64_t now = 1000;
+                for (int i = 0; i < 100; ++i)   // fill the trails (3 s)
+                {
+                    for (auto& t : tracks)
+                        t.data.displayPan = juce::jlimit (-1.0f, 1.0f, t.data.displayPan + 0.01f * (rnd.nextFloat() - 0.5f));
+                    model.update (tracks, now += 33, settings);
+                }
+
+                const auto start = juce::Time::getHighResolutionTicks();
+                const int frames = 60;
+
+                for (int i = 0; i < frames; ++i)
+                    model.update (tracks, now += 33, settings);
+
+                const double modelMs = 1000.0 * juce::Time::highResolutionTicksToSeconds (juce::Time::getHighResolutionTicks() - start) / frames;
+                expectEquals ((int) model.getSnapshot().tracks.size(), count);
+
+                // Worst case for labels: every sphere and target label piled into one corner.
+                std::vector<LabelBox> boxes;
+                for (int i = 0; i < count * 2; ++i)
+                {
+                    LabelBox b;
+                    b.x = 400.0f + rnd.nextFloat() * 300.0f; b.y = 300.0f + rnd.nextFloat() * 100.0f;
+                    b.w = 120.0f; b.h = 34.0f; b.priority = rnd.nextInt (1000);
+                    boxes.push_back (b);
+                }
+
+                const auto start2 = juce::Time::getHighResolutionTicks();
+                for (int i = 0; i < frames; ++i)
+                    placeLabels (boxes, 1920.0f, 1080.0f, 140.0f);
+                const double labelMs = 1000.0 * juce::Time::highResolutionTicksToSeconds (juce::Time::getHighResolutionTicks() - start2) / frames;
+
+                logMessage (juce::String (count) + " tracks: model " + juce::String (modelMs, 3) + " ms (30x/s), labels "
+                            + juce::String (labelMs, 3) + " ms per frame");
+                expect (modelMs < 2.0, "model update too slow: " + juce::String (modelMs) + " ms");
+                expect (labelMs < 2.0, "label placement too slow: " + juce::String (labelMs) + " ms");
+            }
+        }
+
         beginTest ("Model: tracks that disappear are forgotten");
         {
             StageModel model;

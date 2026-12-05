@@ -44,6 +44,16 @@ namespace stu
         bool trails = false;
         bool sidePanelOpen = true;           // in windows 900 px wide or more
         std::set<stage::TrackId> hidden;     // tracks hidden with the eye icon
+        stage::DepthSource depthSource = stage::DepthSource::shortTermLufs;
+        float depthSpanDb = stage::defaultDepthSpanDb;
+        bool lowPower = false;               // 30 fps, no glow, no trails
+
+        bool operator== (const StageState& o) const
+        {
+            return camera == o.camera && depth == o.depth && trails == o.trails && sidePanelOpen == o.sidePanelOpen
+                && hidden == o.hidden && depthSource == o.depthSource && juce::exactlyEqual (depthSpanDb, o.depthSpanDb)
+                && lowPower == o.lowPower;
+        }
     };
 
     class StuProcessor final : public juce::AudioProcessor,
@@ -136,6 +146,9 @@ namespace stu
         LinkStatus getLinkStatus() const noexcept;
         link::LinkReader& getLinkReader() noexcept       { return linkReader; }
         juce::Uuid getTrackId() const;
+
+        /** Tests only: one link tick (normally the 30 Hz timer runs this on the message thread). */
+        void runLinkTickForTests()                       { timerCallback(); }
 
     private:
         static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();

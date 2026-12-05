@@ -39,6 +39,8 @@ namespace stu
 
         void drawButtonBackground (juce::Graphics&, juce::Button&, const juce::Colour& backgroundColour,
                                    bool isMouseOverButton, bool isButtonDown) override;
+        /** Tick boxes whose text grows with the window (JUCE's own stops at 15 px). */
+        void drawToggleButton (juce::Graphics&, juce::ToggleButton&, bool isMouseOverButton, bool isButtonDown) override;
         void drawComboBox (juce::Graphics&, int width, int height, bool isButtonDown,
                            int buttonX, int buttonY, int buttonW, int buttonH, juce::ComboBox&) override;
         void positionComboBoxText (juce::ComboBox&, juce::Label&) override;

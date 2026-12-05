@@ -11,7 +11,7 @@
 
 cmake_minimum_required(VERSION 3.22)
 
-project(StuStuStudio VERSION 0.1.0 LANGUAGES C CXX)
+project(StuStuStudio VERSION 1.0.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -58,11 +58,13 @@ juce_add_plugin(StuStuStudio
     AU_MAIN_TYPE                kAudioUnitType_Effect
     COPY_PLUGIN_AFTER_BUILD     FALSE)
 
-target_sources(StuStuStudio PRIVATE
+# Every source file of the plug-in (also compiled into the plug-in tests).
+set(STU_PLUGIN_SOURCES
     Source/Shared/PluginProcessor.cpp
     Source/Shared/PluginEditor.cpp
     Source/Shared/HeaderBar.cpp
     Source/Shared/AboutOverlay.cpp
+    Source/Shared/HelpOverlay.cpp
     Source/Shared/Theme.cpp
     Source/Shared/WindowSizing.cpp
     Source/Track/TrackView.cpp
@@ -76,10 +78,13 @@ target_sources(StuStuStudio PRIVATE
     Source/Master/MasterView.cpp
     Source/Master/MasterStrip.cpp
     Source/Master/ToolsBar.cpp
+    Source/Master/SettingsPanel.cpp
     Source/Master/TrackList.cpp
     Source/Master/Stage/StageModel.cpp
     Source/Master/Stage/StageRenderer.cpp
     Source/Master/Stage/StageView.cpp)
+
+target_sources(StuStuStudio PRIVATE ${STU_PLUGIN_SOURCES})
 
 target_include_directories(StuStuStudio PRIVATE Source)
 
@@ -138,6 +143,44 @@ if(STU_BUILD_TESTS)
 
     if(MSVC)
         target_compile_options(StuStuStudioTests PRIVATE /MP)
+    endif()
+endif()
+
+#-------------------------------------------------------------------------------
+# Plug-in tests: the whole plug-in (processor + editor) driven like a DAW would:
+# CPU use, sample-rate / buffer-size changes, offline render, save/reload, many tracks.
+if(STU_BUILD_TESTS)
+    juce_add_console_app(StuStuStudioPluginTests PRODUCT_NAME "StuStuStudioPluginTests")
+
+    target_sources(StuStuStudioPluginTests PRIVATE
+        Tests/PluginTestMain.cpp
+        Tests/PluginTests.cpp
+        ${STU_PLUGIN_SOURCES})
+
+    target_include_directories(StuStuStudioPluginTests PRIVATE Source)
+    target_compile_definitions(StuStuStudioPluginTests PRIVATE
+        JUCE_USE_CURL=0
+        JUCE_WEB_BROWSER=0
+        JUCE_STRICT_REFCOUNTEDPOINTER=1
+        JUCE_MODAL_LOOPS_PERMITTED=1
+        JucePlugin_Name="Stu-Stu-Studio"
+        JucePlugin_VersionString="${PROJECT_VERSION}"
+        STU_JUCE_VERSION_STRING="${STU_JUCE_GIT_TAG}")
+
+    target_link_libraries(StuStuStudioPluginTests
+        PRIVATE
+            juce::juce_audio_utils
+            juce::juce_opengl
+        PUBLIC
+            juce::juce_recommended_config_flags
+            juce::juce_recommended_warning_flags)
+
+    if(MSVC)
+        target_compile_options(StuStuStudioPluginTests PRIVATE /MP)
+    endif()
+
+    if(UNIX AND NOT APPLE)
+        target_link_libraries(StuStuStudioPluginTests PRIVATE rt)
     endif()
 endif()
 

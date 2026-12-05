@@ -7,6 +7,7 @@ namespace stu::branding
     inline const char* const pluginName = "Stu-Stu-Studio";
     inline const char* const designedBy = "Designed by R.J.";
     inline const char* const maker      = "R.J.";
+    inline const char* const sourceUrl  = "github.com/rohanjoshi529/stu-stu-studio";
 
     inline juce::String versionString()
     {

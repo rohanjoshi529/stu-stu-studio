@@ -17,6 +17,7 @@ namespace stu::tools
         juce::String name;
         std::uint32_t colourARGB = 0;
         float lufs = -100.0f, pan = 0.0f, width = 0.0f, levelDb = -100.0f;
+        float peakDb = -100.0f;   // (added in 1.0; older snapshots use the level)
     };
 
     struct Snapshot
@@ -30,7 +31,8 @@ namespace stu::tools
     inline bool operator== (const SnapshotTrack& a, const SnapshotTrack& b) noexcept
     {
         return a.id == b.id && a.name == b.name && a.colourARGB == b.colourARGB && juce::exactlyEqual (a.lufs, b.lufs)
-            && juce::exactlyEqual (a.pan, b.pan) && juce::exactlyEqual (a.width, b.width) && juce::exactlyEqual (a.levelDb, b.levelDb);
+            && juce::exactlyEqual (a.pan, b.pan) && juce::exactlyEqual (a.width, b.width) && juce::exactlyEqual (a.levelDb, b.levelDb)
+            && juce::exactlyEqual (a.peakDb, b.peakDb);
     }
     inline bool operator== (const Snapshot& a, const Snapshot& b) noexcept   { return a.name == b.name && a.tracks == b.tracks; }
 
@@ -110,6 +112,7 @@ namespace stu::tools
         inline const juce::Identifier pan         { "pan" };
         inline const juce::Identifier width       { "width" };
         inline const juce::Identifier level       { "level" };
+        inline const juce::Identifier peak        { "peak" };
         inline const juce::Identifier colour      { "colour" };
     }
 
@@ -146,6 +149,7 @@ namespace stu::tools
                 k->setAttribute (xml::pan, (double) t.pan);
                 k->setAttribute (xml::width, (double) t.width);
                 k->setAttribute (xml::level, (double) t.levelDb);
+                k->setAttribute (xml::peak, (double) t.peakDb);
             }
         }
 
@@ -209,6 +213,7 @@ namespace stu::tools
                 t.pan = readFloat (*k, xml::pan, 0.0f, -1.0f, 1.0f);
                 t.width = readFloat (*k, xml::width, 0.0f, 0.0f, 1.0f);
                 t.levelDb = readFloat (*k, xml::level, -100.0f, -100.0f, 10.0f);
+                t.peakDb = readFloat (*k, xml::peak, t.levelDb, -100.0f, 10.0f);
                 s.tracks.push_back (t);
             }
 

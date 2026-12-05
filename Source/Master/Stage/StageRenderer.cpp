@@ -256,6 +256,7 @@ void StageRenderer::addDots (Vec3 from, Vec3 to, juce::Colour colour, float alph
 void StageRenderer::buildScene (const StageSnapshot& snap, const FrameInfo& frame)
 {
     vertices.clear();
+    lowPower = frame.lowPower;
     const auto& g = snap.geometry;
     const float linePx = style.gridLinePx * pixelScale;
 
@@ -347,8 +348,9 @@ void StageRenderer::buildScene (const StageSnapshot& snap, const FrameInfo& fram
 
         // Glow, sphere, rings.
         const float rx = t.radius * t.stretch, ry = t.radius;
-        addQuad (t.position, rx * style.sphereGlowSize, ry * style.sphereGlowSize, colour,
-                 style.sphereGlowStrength * alpha * (t.highlighted ? 1.6f : 1.0f), glow, facing);
+        if (! lowPower)
+            addQuad (t.position, rx * style.sphereGlowSize, ry * style.sphereGlowSize, colour,
+                     style.sphereGlowStrength * alpha * (t.highlighted ? 1.6f : 1.0f), glow, facing);
         addQuad (t.position, rx, ry, colour, alpha, t.bus ? wireSphere : sphere, facing, style.busWireLines);
 
         if (t.highlighted)
@@ -372,7 +374,8 @@ void StageRenderer::buildScene (const StageSnapshot& snap, const FrameInfo& fram
             if ((t.targetPosition - t.position).length() > 0.05f)
                 addDots (t.position, t.targetPosition, lineColour, 0.9f, style.targetDotSize, style.targetDotSpacing);
 
-            addQuad (t.targetPosition, gr * t.stretch * 1.6f, gr * 1.6f, colour, style.targetGhostAlpha * 0.5f, glow, facing);
+            if (! lowPower)
+                addQuad (t.targetPosition, gr * t.stretch * 1.6f, gr * 1.6f, colour, style.targetGhostAlpha * 0.5f, glow, facing);
             addQuad (t.targetPosition, gr * t.stretch, gr, colour, style.targetGhostAlpha, wireSphere, facing, style.busWireLines);
             addQuad (t.targetPosition, gr * t.stretch * 1.2f, gr * 1.2f, lineColour, 0.9f, ring, facing, 1.6f * pixelScale);
 
@@ -426,7 +429,7 @@ void StageRenderer::render (juce::OpenGLContext& context, const StageSnapshot& s
     glUniform3f (glGetUniformLocation (program->getProgramID(), "camUp"), up.x, up.y, up.z);
     glUniform3f (glGetUniformLocation (program->getProgramID(), "camRightFlat"), rightFlat.x, rightFlat.y, rightFlat.z);
     glUniform1f (glGetUniformLocation (program->getProgramID(), "specular"), style.sphereSpecular);
-    glUniform1f (glGetUniformLocation (program->getProgramID(), "gridGlow"), style.gridGlow);
+    glUniform1f (glGetUniformLocation (program->getProgramID(), "gridGlow"), frame.lowPower ? 0.0f : style.gridGlow);
 
     glBindVertexArray (vao);
     glBindBuffer (GL_ARRAY_BUFFER, vbo);
@@ -556,7 +559,7 @@ void StageRenderer::drawLabels (juce::OpenGLContext& context, const StageSnapsho
     const bool relative = snap.depthMode == DepthMode::relative;
 
     for (const float v : depthLines (snap.range, topView ? 3.0f : depthLineStepDb))
-        addAxis (juce::String (juce::roundToInt (v)) + (relative ? " dB" : " LUFS"),
+        addAxis (juce::String (juce::roundToInt (v)) + (relative ? " dB" : (snap.depthSource == DepthSource::shortTermLufs ? " LUFS" : " dBFS")),
                  { -geo.halfWidth - 0.75f, 0.0f, loudnessToZ (v, snap.range, geo) }, 800000);
 
     const size_t firstTrack = boxes.size();

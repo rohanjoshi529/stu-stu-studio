@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How to mix with Stu-Stu-Studio</title>
+<style>
+  :root { --bg:#10131a; --panel:#1b2130; --line:#2b3447; --text:#e8ecf4; --dim:#8b95a8; --accent:#4fd1c5; --warm:#ff8a5c; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:16px/1.55 "Segoe UI", system-ui, -apple-system, sans-serif; }
+  main { max-width: 920px; margin: 0 auto; padding: 32px 24px 64px; }
+  header { display:flex; align-items:center; gap:16px; border-bottom:1px solid var(--line); padding-bottom:16px; margin-bottom:8px; }
+  .logo { width:52px; height:52px; border-radius:50%; background: radial-gradient(circle at 35% 30%, #ffd2b8, #f0885a 55%, #a04a28); box-shadow: 0 10px 0 -6px var(--accent); flex:none; }
+  h1 { margin:0; font-size:28px; }
+  .by { color:var(--dim); margin:0; }
+  h2 { color:var(--accent); margin:36px 0 8px; font-size:21px; }
+  h3 { margin:20px 0 4px; font-size:17px; }
+  p, li { color:var(--text); }
+  .dim { color:var(--dim); }
+  ol, ul { padding-left: 22px; }
+  li { margin: 4px 0; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px 18px; margin:12px 0; }
+  .tip { border-left:4px solid var(--accent); }
+  .warn { border-left:4px solid var(--warm); }
+  table { width:100%; border-collapse:collapse; margin:10px 0; font-size:15px; }
+  th, td { text-align:left; vertical-align:top; padding:8px 10px; border-bottom:1px solid var(--line); }
+  th { color:var(--dim); font-weight:600; }
+  td:first-child { font-weight:600; white-space:nowrap; }
+  kbd { background:#2b3447; border-radius:4px; padding:1px 6px; font-family:inherit; font-size:14px; }
+  .confirm { color:var(--warm); font-size:13px; }
+  footer { margin-top:48px; color:var(--dim); font-size:13px; border-top:1px solid var(--line); padding-top:12px; }
+  a { color: var(--accent); }
+  @media print { body { background:#fff; color:#000; } p, li, td { color:#000; } .card { background:#f4f6fa; } h2 { color:#08776d; } }
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div class="logo" aria-hidden="true"></div>
+  <div><h1>How to mix with Stu-Stu-Studio</h1><p class="by">Designed by R.J. &middot; version 1.0</p></div>
+</header>
+
+<p>Stu-Stu-Studio shows your whole mix as a 3D stage: <b>left/right is pan</b>, <b>front/back is loudness</b>.
+Instead of guessing whether the vocal sits on top of the guitars, you <i>see</i> it &mdash; and you can tell it exactly where to go.</p>
+
+<h2>1. Set it up (2 minutes)</h2>
+<ol>
+  <li>Run <b>Stu-Stu-Studio-1.0.0-Setup.exe</b> (or copy <code>Stu-Stu-Studio.vst3</code> into <code>C:\Program Files\Common Files\VST3</code>), then let your DAW rescan its plug-ins. It is listed under <b>R.J.</b>, category <b>Analyzer</b>.</li>
+  <li>Put <b>one Stu-Stu-Studio on every track</b> you want to see. It starts in <b>Track</b> mode. Place it <b>last</b> on the track &mdash; see the table below for your DAW.</li>
+  <li>Put <b>one more on the master bus</b> and switch its Mode (top right) to <b>Master</b>. That window shows the 3D stage.</li>
+  <li>All of them must use the same <b>Ch</b> number (1 by default). If you have two projects open at once, give each its own channel.</li>
+  <li>On submix / folder / group tracks that other tracks feed into, click <b>Bus</b> so nothing is counted twice.</li>
+</ol>
+<div class="card tip">With Volume at 0 dB and Pan at C, Stu-Stu-Studio does not change your audio at all &mdash; not by a single bit. The Master passes audio through untouched.</div>
+
+<h2>2. Where to put it in your DAW</h2>
+<p>A plug-in only sees what happens <i>before</i> it. If your DAW's fader and pan come <b>after</b> the plug-ins (most DAWs), the Track can't see them &mdash;
+then leave the DAW's fader at 0 dB and pan at centre, and mix with <b>Stu-Stu-Studio's own Volume and Pan</b> instead (they are automatable and the Master's targets can set them for you).</p>
+<table>
+  <tr><th>DAW</th><th>Track mode</th><th>Mix with</th></tr>
+  <tr><td>Tracktion Waveform 14</td>
+      <td>Drag it to the right of the track's <b>Volume &amp; Pan</b> plug-in (new plug-ins normally land before it).</td>
+      <td>Waveform's own faders and pan &mdash; Stu-Stu-Studio sees them. Leave its Volume/Pan at default. Names and colours come across automatically.</td></tr>
+  <tr><td>Ableton Live</td>
+      <td>Last device in the track's device chain.</td>
+      <td>Stu-Stu-Studio's Volume/Pan (or a <b>Utility</b> device placed before it). Live's mixer Volume/Pan come after the devices: keep them at 0 dB / C.</td></tr>
+  <tr><td>FL Studio</td>
+      <td>Last effect slot of the instrument's <b>Mixer track</b> (give every instrument its own Mixer track).</td>
+      <td>Stu-Stu-Studio's Volume/Pan. The Mixer track's fader and pan come after its effects: keep them at default. <span class="confirm">The Channel Rack volume/pan act before the Mixer, so they should also be seen &mdash; please confirm.</span></td></tr>
+  <tr><td>Reaper</td>
+      <td>Last plug-in in the track's <b>FX</b> chain.</td>
+      <td>Stu-Stu-Studio's Volume/Pan. Reaper's track fader and pan come after the FX chain: keep them at 0 dB / centre. <span class="confirm">Reaper's "Volume (Pre-FX)" / "Pan (Pre-FX)" envelopes should act before the FX &mdash; please confirm.</span></td></tr>
+  <tr><td>Cubase</td>
+      <td>A <b>post-fader</b> insert slot (below the divider line in the Inserts; drag the divider if needed).</td>
+      <td>Cubase's faders &mdash; post-fader inserts see them. <span class="confirm">Whether the Cubase panner is applied before post-fader inserts: please confirm. If the pan in Stu-Stu-Studio doesn't follow Cubase's panner, keep the panner centred and use Stu-Stu-Studio's Pan.</span></td></tr>
+  <tr><td>Studio One</td>
+      <td>Last slot in the channel's <b>Inserts</b>.</td>
+      <td>Stu-Stu-Studio's Volume/Pan. Channel inserts come before the fader and pan: keep them at 0 dB / C. (The "Post" insert area exists only on the Main output.)</td></tr>
+  <tr><td>Bitwig Studio</td>
+      <td>Last device in the track's device chain.</td>
+      <td>Stu-Stu-Studio's Volume/Pan (or a <b>Tool</b> device placed before it). The mixer's volume/pan come after the devices.</td></tr>
+</table>
+<p class="dim"><b>Master mode</b>: the very last plug-in on the master / main output (after your limiter), so it measures exactly what you export. In Cubase use a post-fader slot of the Stereo Out; in Studio One the Main channel's "Post" area.
+<b>Track names</b>: Waveform, Cubase, Studio One, Reaper and Bitwig normally send them; if a name doesn't appear, click the name in the Track window and type one, and click the colour chip.</p>
+
+<h2>3. A mix in six steps</h2>
+<h3>Step 1 &mdash; Rough balance from the front</h3>
+<p>Play the loudest part of the song. In the <b>Front</b> view (<kbd>1</kbd>) the loudest track sits on the front line (0 dB) and everything else sits behind it by how much quieter it is (lines every 6 dB).
+Ask: is the most important part (usually vocal, or kick and bass) at the front? Are quiet layers &ndash; pads, room mics &ndash; behind, but not lost at the back edge?</p>
+<h3>Step 2 &mdash; Precise balance from the top</h3>
+<p>Switch to <b>Top</b> (<kbd>2</kbd>): a flat map of pan against loudness with exact numbers. Turn on <b>Hold</b> (<kbd>H</kbd>) so the picture stands still (averages over 5 s, 30 s or since reset).</p>
+<h3>Step 3 &mdash; Set targets and apply them</h3>
+<p>Right-click a sphere &rarr; <b>Set target</b> (or point at it and press <kbd>T</kbd>), then drag the see-through ghost to where you want the track. The dotted line tells you the exact change, e.g. <i>"+2.5 dB, pan R15 &rarr; R30"</i>, and turns <b>green</b> when you are close enough.
+Click <b>Apply</b> (or <b>Apply all</b>) and Stu-Stu-Studio sets that track's own Volume/Pan for you. In Waveform and Cubase you can simply move your DAW's fader until the line turns green.</p>
+<h3>Step 4 &mdash; Fix crowding</h3>
+<p>An <b>orange glow</b> on the floor means three or more loud tracks sit on almost the same pan spot (often the centre): they fight for space. Move the less important ones out, or make them quieter. The bar bottom-left shows how the loudness splits between left and right &mdash; aim for roughly 50/50 unless you want it lopsided.</p>
+<h3>Step 5 &mdash; Check mono</h3>
+<p>Press <kbd>M</kbd> (<b>Mono fold</b>): each sphere moves back by what it loses when the mix is played in mono (phones, clubs, small speakers). About 3 dB is normal for wide or hard-panned sounds. <b>Orange</b> = more than 3.5 dB; <b>red</b> = more than 6 dB or a phase problem (left and right cancel). For red tracks, check stereo wideners, doubled takes or a flipped polarity.</p>
+<h3>Step 6 &mdash; Loudness and peaks for release</h3>
+<p>Choose a target in the Master panel: <b>Streaming -14 LUFS</b> (Spotify, YouTube, Tidal), <b>Apple Music -16</b>, <b>Loud / Club -9</b>, or Custom. Play the whole song after <b>Reset</b>.
+<b>Integrated</b> shows how far you are from the target (e.g. "+3.7 LU" = 3.7 dB too loud). Keep <b>True peak</b> under the ceiling (usually -1 dBTP) so the file doesn't distort after conversion to MP3/AAC.
+<b>Coverage</b> warns you if a big part of the mix comes from tracks without Stu-Stu-Studio &mdash; you probably forgot one.</p>
+
+<div class="card tip"><b>Snapshots</b> (<kbd>S</kbd>): save the picture with a name (&ldquo;Verse&rdquo;, &ldquo;Chorus&rdquo;, &ldquo;Before vocal fix&rdquo;). Tick one in the Snapshots menu to see it as thin outlines over the live picture &mdash; great for comparing sections or versions.</div>
+
+<h2>4. Reading the stage</h2>
+<ul>
+  <li><b>Sphere size</b> = loudness, <b>sphere width</b> = stereo width, <b>column</b> = level with a peak-hold mark.</li>
+  <li><b>Red ring</b> = the track clipped (0 dBFS or more) in the last 2 seconds.</li>
+  <li><b>Grey and see-through</b> = not responding, bypassed or silent. <b>Wireframe</b> = a bus.</li>
+  <li><b>Trails</b> show where spheres moved in the last 3 seconds.</li>
+  <li>The <b>Settings</b> tab (side panel) chooses what drives front/back (short-term LUFS, RMS or peak), relative or absolute, the depth range (18&ndash;48 dB), tolerances, Hold time and <b>Low power</b> (30 frames/s, no glow or trails, for laptops).</li>
+  <li>Hover over anything for a short tip; press <kbd>?</kbd> for the full help.</li>
+</ul>
+
+<h2>5. Keys</h2>
+<p>After clicking inside the Master window: <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> views &middot; <kbd>T</kbd> target &middot; <kbd>H</kbd> hold &middot; <kbd>S</kbd> snapshot &middot; <kbd>M</kbd> mono fold &middot; <kbd>F</kbd> fit to screen &middot; <kbd>?</kbd> help.
+Every other key (Space, Ctrl+S, &hellip;) goes to your DAW as usual.</p>
+
+<h2>6. If something is wrong</h2>
+<ul>
+  <li><b>A track is missing in the Master</b>: is it on the same Ch? Does the Track window say "Master (same DAW)"? Is audio playing?</li>
+  <li><b>The 3D view says OpenGL 3.2 is missing</b>: update your graphics driver. Everything else still works.</li>
+  <li><b>Windows warns about the installer</b> ("Windows protected your PC"): the installer is not code-signed (signing certificates cost money). Click <i>More info</i> &rarr; <i>Run anyway</i>.</li>
+  <li><b>Try it without a DAW</b>: start <code>StuSim\StuSim.exe</code> (24 pretend tracks) and the Standalone app in Master mode.</li>
+</ul>
+
+<footer>
+Stu-Stu-Studio is free software under the GNU Affero General Public License v3 (see LICENSE.txt); source code: <a href="https://github.com/rohanjoshi529/stu-stu-studio">github.com/rohanjoshi529/stu-stu-studio</a>.
+Built with JUCE. VST is a registered trademark of Steinberg Media Technologies GmbH. DAW names are trademarks of their owners. Third-party notices: CREDITS.txt.
+</footer>
+</main>
+</body>
+</html>

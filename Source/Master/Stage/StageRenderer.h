@@ -25,6 +25,7 @@ namespace stu::stage
         float uiScale = 1.0f;          // text / line size relative to the default window
         std::vector<OverlayButton> buttons;
         juce::String fpsText;
+        bool lowPower = false;         // skip glows
     };
 
     /** Draws the stage with OpenGL 3.2 core: one small shader program draws every
@@ -67,5 +68,6 @@ namespace stu::stage
         Vec3 eye, forward;
         float pixelScale = 1.0f;   // physical pixels per UI unit (uiScale * renderScale)
         bool topView = false;
+        bool lowPower = false;
     };
 }

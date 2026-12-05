@@ -11,7 +11,7 @@ namespace stu
         settings (drag up/down, double-click resets) when there is room.
         Click a column title to sort. Click a row to highlight that track's sphere.
         Rows of tracks that stopped updating, are bypassed or get no audio are greyed out. */
-    class TrackList final : public juce::Component
+    class TrackList final : public juce::Component, public juce::TooltipClient
     {
     public:
         TrackList();
@@ -31,6 +31,7 @@ namespace stu
         void resized() override;
         void mouseMove (const juce::MouseEvent&) override;
         void mouseUp (const juce::MouseEvent&) override;
+        juce::String getTooltip() override;
 
     private:
         enum class Column { colour, name, loudness, peak, pan, width, eye, volume, panSetting, route };
@@ -45,6 +46,7 @@ namespace stu
         bool columnAt (int x, Column&) const;
         static bool isSortable (Column c)   { return c == Column::name || c == Column::loudness || c == Column::peak
                                                      || c == Column::pan || c == Column::width; }
+        static juce::String columnTooltip (Column, bool title);
         static void drawEye (juce::Graphics&, juce::Rectangle<float>, bool open, juce::Colour);
 
         std::vector<link::LinkedTrack> tracks;

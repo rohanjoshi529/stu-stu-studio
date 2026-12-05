@@ -24,6 +24,12 @@ bool StuEditor::keyPressed (const juce::KeyPress& key)
     if (about.isVisible())
         return false;
 
+    if (key == juce::KeyPress::F1Key)
+    {
+        toggleHelp();
+        return true;
+    }
+
     int character = (int) key.getTextCharacter();
     const int code = key.getKeyCode();
 
@@ -43,7 +49,37 @@ bool StuEditor::keyPressed (const juce::KeyPress& key)
         return true;
     }
 
+    if (shortcut == tools::Shortcut::help)
+    {
+        toggleHelp();
+        return true;
+    }
+
+    if (help.isVisible())
+        return false;
+
     return body != nullptr && body->handleShortcut (shortcut);
+}
+
+void StuEditor::toggleHelp()
+{
+    if (help.isVisible())
+    {
+        help.hide();
+        grabKeyboardFocus();
+    }
+    else
+    {
+        about.hide();
+        help.show (shownMode);
+        help.grabKeyboardFocus();
+    }
+}
+
+void StuEditor::overlayChanged()
+{
+    if (body != nullptr)
+        body->setCoveredByOverlay (about.isVisible() || help.isVisible());
 }
 
 //==============================================================================
@@ -69,11 +105,10 @@ StuEditor::StuEditor (StuProcessor& p)
 
     buildBodyForMode();
     addChildComponent (about);
-    about.onVisibilityChanged = [this] (bool shown)
-    {
-        if (body != nullptr)
-            body->setCoveredByOverlay (shown);
-    };
+    about.onVisibilityChanged = [this] (bool) { overlayChanged(); };
+    addChildComponent (help);
+    help.onVisibilityChanged = [this] (bool) { overlayChanged(); };
+    header.onHelpClicked = [this] { toggleHelp(); };
 
     rememberSize.action = [this]
     {
@@ -133,6 +168,8 @@ void StuEditor::resized()
 
     about.setUiScale (s);
     about.setBounds (getLocalBounds());
+    help.setUiScale (s);
+    help.setBounds (getLocalBounds());
 
     // Remember this instance's size in its saved state...
     processor.setSavedEditorSize (shownMode, size);
@@ -201,6 +238,7 @@ void StuEditor::syncWithProcessor()
         // Each mode has its own window size; switch to the new mode's size.
         shownMode = mode;
         about.hide();
+        help.hide();
         buildBodyForMode();
 
         const juce::ScopedValueSetter<bool> internal (settingSizeInternally, true);

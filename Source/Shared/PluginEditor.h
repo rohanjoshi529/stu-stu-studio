@@ -5,6 +5,7 @@
 #include "Theme.h"
 #include "HeaderBar.h"
 #include "AboutOverlay.h"
+#include "HelpOverlay.h"
 #include "ModeView.h"
 #include "WindowSizing.h"
 
@@ -54,6 +55,9 @@ namespace stu
         HeaderBar header;
         std::unique_ptr<ModeView> body;
         AboutOverlay about;
+        HelpOverlay help;
+        void toggleHelp();
+        void overlayChanged();
         juce::TooltipWindow tooltips { this, 700 };
 
         juce::Rectangle<int> lastScreenArea;

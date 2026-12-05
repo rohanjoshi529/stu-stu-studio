@@ -10,11 +10,22 @@ can set your mix precisely instead of by guesswork.
 - Put one instance on the master bus in **Master** mode to see the whole mix.
 
 ## Download
-Go to the **Actions** tab → latest green **Build Windows** run → **Artifacts** →
-**Stu-Stu-Studio-Windows**. Installation steps are in `README-INSTALL.txt` inside the zip.
+**[Latest release](https://github.com/rohanjoshi529/stu-stu-studio/releases/latest)** —
+`Stu-Stu-Studio-<version>-Setup.exe` (installer, recommended) or the `-Windows.zip`.
+Windows 10/11, 64-bit VST3. The installer is not code-signed, so Windows may show
+"Windows protected your PC": click *More info* → *Run anyway*.
+
+Guide: [How to mix with Stu-Stu-Studio](packaging/How-to-mix-with-Stu-Stu-Studio.html)
+(also inside the download). Test builds of every change: **Actions** tab → latest green
+**Build Windows** run → **Artifacts**.
 
 ## Status
-Version 0.1.0: project setup, branding, resizable window, mode switch. The measuring and
-3D view come next.
+Version 1.0.0: Track and Master modes, loudness/peak/pan/width measurements (EBU R128,
+true peak, LRA), the 3D stage, targets, Hold, snapshots, mono fold, pan crowding,
+settings, help, Windows installer. Manual test list per DAW: [TESTING-CHECKLIST.md](TESTING-CHECKLIST.md).
 
-Built with [JUCE](https://juce.com). See `CLAUDE.md` for the design notes.
+## Licence
+Free software under the **GNU Affero General Public License v3** ([LICENSE](LICENSE)).
+Built with [JUCE](https://juce.com) (used under the AGPLv3) and the Steinberg VST3 SDK (MIT);
+third-party notices in [CREDITS.txt](CREDITS.txt). VST is a registered trademark of
+Steinberg Media Technologies GmbH. See `CLAUDE.md` for the design notes.

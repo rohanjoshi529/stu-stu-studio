@@ -16,9 +16,13 @@ namespace stu::stage
     class StageView final : public juce::Component,
                             private juce::OpenGLRenderer,
                             private juce::Timer,
+                            public juce::TooltipClient,
                             private juce::AsyncUpdater
     {
     public:
+        /** The tooltip for whatever is under the mouse (an overlay button, a sphere, or the stage). */
+        juce::String getTooltip() override;
+
         StageView();
         ~StageView() override;
 
@@ -27,7 +31,17 @@ namespace stu::stage
         void setUiScale (float s);
         void setCameraPreset (CameraPreset, bool animate);
         CameraPreset getCameraPreset() const noexcept   { return preset; }
-        void setOptions (DepthMode, bool trails, bool showFps);
+        struct Options
+        {
+            DepthMode depth = DepthMode::relative;
+            DepthSource source = DepthSource::shortTermLufs;
+            bool trails = false;
+            bool showFps = false;
+            bool lowPower = false;   // 30 frames per second, no glow (trails are switched off by the Master)
+        };
+
+        void setOptions (const Options&);
+        bool isLowPower() const noexcept   { return lowPower; }
         void setPaused (bool shouldPause);   // e.g. while the About box covers the window
 
         std::function<void (CameraPreset)> onCameraPresetChosen;
@@ -95,6 +109,7 @@ namespace stu::stage
         std::vector<OverlayButton> buttons;
         float width = 0, height = 0, uiScale = 1.0f;
         bool showFps = false;
+        bool lowPowerFrame = false;   // copy of lowPower for the OpenGL thread
         std::function<void (juce::Image)> captureCallback;
         juce::String problem;
 
@@ -108,7 +123,16 @@ namespace stu::stage
         CameraPreset preset = CameraPreset::front;
         bool userMovedCamera = false;
         DepthMode depthMode = DepthMode::relative;
-        bool trails = false, paused = false;
+        DepthSource depthSource = DepthSource::shortTermLufs;
+        bool trails = false, paused = false, lowPower = false;
+
+        /** Low-power mode: asks for a frame 30x per second instead of drawing continuously. */
+        struct FrameTimer final : juce::Timer
+        {
+            juce::OpenGLContext* context = nullptr;
+            void timerCallback() override   { if (context != nullptr) context->triggerRepaint(); }
+        };
+        FrameTimer frameTimer;
         juce::Point<float> lastDrag;
         bool dragged = false;
         int pressedButton = 0, hoverButton = 0;

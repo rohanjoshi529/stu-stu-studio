@@ -1,12 +1,20 @@
-# Builds Stu-Stu-Studio for Windows on every push, runs the unit tests,
-# tests the plug-in with pluginval,
-# and uploads the download "Stu-Stu-Studio-Windows" (GitHub serves it as a .zip).
+# Builds Stu-Stu-Studio for Windows on every push, runs the unit tests and the plug-in
+# tests, tests the VST3 with pluginval (strictest level, several random rounds), builds the
+# installer, and uploads the download "Stu-Stu-Studio-Windows" (GitHub serves it as a .zip)
+# plus "Stu-Stu-Studio-Installer".
+# Pushing a version tag (e.g. v1.0.0) also publishes a GitHub Release with the installer
+# and the zip: https://github.com/<owner>/<repo>/releases
 name: Build Windows
 
 on:
   push:
+    branches: ['**']
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
+
+permissions:
+  contents: write   # only used by the release step (tags)
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -20,7 +28,7 @@ env:
 jobs:
   build-windows:
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 120
 
     steps:
       - name: Check out the code
@@ -57,13 +65,25 @@ jobs:
         shell: bash
         run: ./build/StuStuStudioTests_artefacts/Release/StuStuStudioTests.exe
 
+      - name: Run plug-in tests (CPU use, sample-rate / block-size changes, offline render, save/reload, 100+ tracks, deleting tracks, window sizes, help, tooltips)
+        shell: bash
+        run: ./build/StuStuStudioPluginTests_artefacts/Release/StuStuStudioPluginTests.exe
+
+      - name: Check the version number matches the tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          version=$(sed -n 's/^project(StuStuStudio VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+          echo "CMake version: $version, tag: ${GITHUB_REF_NAME}"
+          test "v$version" = "${GITHUB_REF_NAME}"
+
       - name: Download pluginval
         shell: bash
         run: |
           curl -sSL -o pluginval.zip "https://github.com/Tracktion/pluginval/releases/download/${PLUGINVAL_VERSION}/pluginval_Windows.zip"
           7z x -y -opluginval pluginval.zip > /dev/null
 
-      - name: Test the VST3 with pluginval (strictness 10)
+      - name: Test the VST3 with pluginval (strictness 10, the strictest)
         shell: bash
         run: >
           ./pluginval/pluginval.exe
@@ -73,12 +93,25 @@ jobs:
           --output-dir pluginval-logs
           --validate "$ARTEFACTS/VST3/Stu-Stu-Studio.vst3"
 
+      - name: pluginval again - 3 more rounds, tests in random order, own process
+        shell: bash
+        run: >
+          ./pluginval/pluginval.exe
+          --strictness-level 10
+          --repeat 3
+          --randomise
+          --timeout-ms 600000
+          --output-dir pluginval-logs-random
+          --validate "$ARTEFACTS/VST3/Stu-Stu-Studio.vst3"
+
       - name: Upload pluginval log
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: pluginval-log
-          path: pluginval-logs
+          path: |
+            pluginval-logs
+            pluginval-logs-random
           if-no-files-found: ignore
 
       - name: Package
@@ -89,7 +122,21 @@ jobs:
           Copy-Item "$env:ARTEFACTS/Standalone/Stu-Stu-Studio.exe" dist/Standalone/
           Copy-Item build/StuSim_artefacts/Release/StuSim.exe dist/StuSim/
           Copy-Item packaging/README-INSTALL.txt dist/
+          Copy-Item packaging/How-to-mix-with-Stu-Stu-Studio.html dist/
+          Copy-Item LICENSE dist/LICENSE.txt
+          Copy-Item CREDITS.txt dist/
           Get-ChildItem -Recurse dist | Select-Object FullName, Length
+
+      - name: Build the installer (Inno Setup)
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
+          $version = (Select-String -Path CMakeLists.txt -Pattern 'project\(StuStuStudio VERSION ([0-9.]+)').Matches[0].Groups[1].Value
+          & $iscc "/DAppVersion=$version" "/DDistDir=$PWD\dist" "/DOutDir=$PWD\installer" packaging\installer.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Get-ChildItem installer
 
       - name: Upload Stu-Stu-Studio-Windows.zip
         uses: actions/upload-artifact@v7
@@ -97,3 +144,31 @@ jobs:
           name: Stu-Stu-Studio-Windows
           path: dist/
           if-no-files-found: error
+
+      - name: Upload the installer
+        uses: actions/upload-artifact@v7
+        with:
+          name: Stu-Stu-Studio-Installer
+          path: installer/*.exe
+          if-no-files-found: error
+
+      - name: Publish the GitHub Release (version tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          Compress-Archive -Path dist\* -DestinationPath "Stu-Stu-Studio-$env:VERSION-Windows.zip" -Force
+          $notes = @"
+          Stu-Stu-Studio $env:VERSION - free 3D mix visualizer, designed by R.J.
+
+          Download one of these (Windows 10/11, 64-bit VST3):
+          - **Stu-Stu-Studio-$env:VERSION-Setup.exe** - the installer (recommended). Windows may say "Windows protected your PC" because it isn't code-signed: click *More info* > *Run anyway*.
+          - **Stu-Stu-Studio-$env:VERSION-Windows.zip** - the same files to copy by hand, plus the stand-alone app and StuSim.
+
+          Then rescan plug-ins in your DAW and read *How-to-mix-with-Stu-Stu-Studio.html* (in the zip, and in the Start menu after installing).
+
+          Free software under the GNU AGPL v3; this page also has the full source code of this version.
+          "@
+          gh release create $env:GITHUB_REF_NAME --title "Stu-Stu-Studio $env:VERSION" --notes $notes `
+            "installer\Stu-Stu-Studio-$env:VERSION-Setup.exe" "Stu-Stu-Studio-$env:VERSION-Windows.zip"

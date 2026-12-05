@@ -427,13 +427,20 @@ namespace stu::tools
     //==========================================================================
     // Keyboard shortcuts: only these plain keys; anything else goes back to the DAW.
     //==========================================================================
-    enum class Shortcut { none, cameraFront, cameraTop, cameraFree, setTarget, hold, snapshot, monoFold, fitToScreen };
+    enum class Shortcut { none, cameraFront, cameraTop, cameraFree, setTarget, hold, snapshot, monoFold, fitToScreen, help };
 
     /** `character` = the typed character. Any modifier key (Ctrl, Alt, Cmd, Shift) means
         "not ours", so the DAW's own shortcuts (Ctrl+S, Shift+M, ...) keep working. */
     inline Shortcut shortcutFor (int character, bool ctrl, bool alt, bool cmd, bool shift) noexcept
     {
-        if (ctrl || alt || cmd || shift)
+        if (ctrl || alt || cmd)
+            return Shortcut::none;
+
+        // "?" needs Shift on most keyboards, so it is the one key allowed with Shift.
+        if (character == '?')
+            return Shortcut::help;
+
+        if (shift)
             return Shortcut::none;
 
         switch (character)
