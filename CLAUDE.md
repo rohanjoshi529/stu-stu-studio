@@ -277,7 +277,8 @@ track is mono in / stereo out) → Volume & Pan (Track mode only) → measure.
 - Docs shipped: `packaging/How-to-mix-with-Stu-Stu-Studio.html` (one-page guide + per-DAW
   placement), `packaging/README-INSTALL.txt`, `LICENSE.txt`, `CREDITS.txt`.
   `TESTING-CHECKLIST.md` = manual checks per DAW (items marked "please confirm" are unverified).
-- Pushing a tag `v*` makes the workflow publish a GitHub Release with
+- Pushing a tag `v*` (or publishing a release with a new tag on github.com — Claude's cloud
+  session cannot push tags) makes the workflow build and attach to the GitHub Release
   `Stu-Stu-Studio-X.Y.Z-Setup.exe` and `Stu-Stu-Studio-X.Y.Z-Windows.zip`.
 
 ## Building and testing

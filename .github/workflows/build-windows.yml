@@ -2,14 +2,17 @@
 # tests, tests the VST3 with pluginval (strictest level, several random rounds), builds the
 # installer, and uploads the download "Stu-Stu-Studio-Windows" (GitHub serves it as a .zip)
 # plus "Stu-Stu-Studio-Installer".
-# Pushing a version tag (e.g. v1.0.0) also publishes a GitHub Release with the installer
-# and the zip: https://github.com/<owner>/<repo>/releases
+# Pushing a version tag (e.g. v1.0.0), or publishing a release on github.com with a new tag,
+# also builds the GitHub Release with the installer and the zip:
+# https://github.com/<owner>/<repo>/releases
 name: Build Windows
 
 on:
   push:
     branches: ['**']
     tags: ['v*']
+  release:
+    types: [published]   # a release made on github.com (its new tag) also builds and attaches the files
   pull_request:
   workflow_dispatch:
 
@@ -170,5 +173,16 @@ jobs:
 
           Free software under the GNU AGPL v3; this page also has the full source code of this version.
           "@
-          gh release create $env:GITHUB_REF_NAME --title "Stu-Stu-Studio $env:VERSION" --notes $notes `
-            "installer\Stu-Stu-Studio-$env:VERSION-Setup.exe" "Stu-Stu-Studio-$env:VERSION-Windows.zip"
+          $tag = $env:GITHUB_REF_NAME
+          $files = @("installer\Stu-Stu-Studio-$env:VERSION-Setup.exe", "Stu-Stu-Studio-$env:VERSION-Windows.zip")
+          gh release view $tag --json body *> $null
+          if ($LASTEXITCODE -eq 0) {
+            # Made on github.com: attach the files, and fill in the text if it was left empty.
+            gh release upload $tag @files --clobber
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $body = gh release view $tag --json body --jq .body
+            if ([string]::IsNullOrWhiteSpace($body)) { gh release edit $tag --notes $notes }
+          } else {
+            gh release create $tag --title "Stu-Stu-Studio $env:VERSION" --notes $notes @files
+          }
+          exit $LASTEXITCODE
