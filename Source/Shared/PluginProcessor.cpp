@@ -20,6 +20,8 @@ namespace
     const juce::Identifier targetProp   { "targetPreset" };
     const juce::Identifier customProp   { "targetCustomLufs" };
     const juce::Identifier stageCameraProp  { "stageCamera" };
+    const juce::Identifier screenshotScaleProp  { "screenshotScale" };    // 1 or 2 (added in 1.1)
+    const juce::Identifier screenshotFooterProp { "screenshotFooter" };   // (added in 1.1)
     const juce::Identifier stageDepthProp   { "stageDepthMode" };
     const juce::Identifier stageTrailsProp  { "stageTrails" };
     const juce::Identifier stagePanelProp   { "stageSidePanel" };
@@ -455,6 +457,15 @@ void StuProcessor::setBus (bool shouldBeBus)
         stateChanged();
 }
 
+void StuProcessor::setScreenshotSettings (const ScreenshotSettings& s)
+{
+    const bool changedDouble = screenshotDouble.exchange (s.doubleSize) != s.doubleSize;
+    const bool changedFooter = screenshotFooter.exchange (s.footer) != s.footer;
+
+    if (changedDouble || changedFooter)
+        stateChanged();
+}
+
 void StuProcessor::setTargetPreset (mix::TargetPreset p)
 {
     if (targetPreset.exchange ((int) p) != (int) p)
@@ -560,6 +571,9 @@ void StuProcessor::getStateInformation (juce::MemoryBlock& destData)
         state.setProperty (stageLowPowerProp, st.lowPower, nullptr);
     }
 
+    state.setProperty (screenshotScaleProp, screenshotDouble.load() ? 2 : 1, nullptr);
+    state.setProperty (screenshotFooterProp, screenshotFooter.load(), nullptr);
+
     // Mixing tools: one <MixTools> child (targets, snapshots, ...).
     state.removeChild (state.getChildWithName (tools::xml::root), nullptr);
 
@@ -597,6 +611,8 @@ void StuProcessor::setStateInformation (const void* data, int sizeInBytes)
     masterHeight.store (readSize (masterHProp));
     mode.store (static_cast<int> (modeFromStateString (state.getProperty (modeProp, "track").toString())));
     channel.store (juce::jlimit (1, link::numChannels, static_cast<int> (state.getProperty (channelProp, 1))));
+    screenshotDouble.store (static_cast<int> (state.getProperty (screenshotScaleProp, 1)) == 2);
+    screenshotFooter.store (static_cast<bool> (state.getProperty (screenshotFooterProp, true)));
     bus.store (static_cast<bool> (state.getProperty (busProp, false)));
 
     {

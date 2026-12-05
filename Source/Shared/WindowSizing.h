@@ -43,6 +43,11 @@ namespace stu::sizing
         juce::Point<int> get (PluginMode) const;
         void set (PluginMode, juce::Point<int>);
 
+        /** The same settings file also keeps the screenshot folder ("" = Pictures\Stu-Stu-Studio),
+            because a folder belongs to the computer, not to a project. */
+        juce::String getScreenshotFolder() const;
+        void setScreenshotFolder (const juce::String&);
+
     private:
         std::unique_ptr<juce::PropertiesFile> file;
 

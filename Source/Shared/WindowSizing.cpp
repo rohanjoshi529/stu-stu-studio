@@ -121,4 +121,18 @@ void LastSizeStore::set (PluginMode m, juce::Point<int> size)
     file->setValue (keyFor (m, "Width"),  size.x);
     file->setValue (keyFor (m, "Height"), size.y);
 }
+
+juce::String LastSizeStore::getScreenshotFolder() const
+{
+    return file != nullptr ? file->getValue ("screenshotFolder") : juce::String();
+}
+
+void LastSizeStore::setScreenshotFolder (const juce::String& folder)
+{
+    if (file != nullptr && getScreenshotFolder() != folder)
+    {
+        file->setValue ("screenshotFolder", folder);
+        file->saveIfNeeded();
+    }
+}
 }

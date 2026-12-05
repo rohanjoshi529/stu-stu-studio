@@ -277,6 +277,8 @@ public:
             expect (shortcutFor ('s', false, false, false, false) == Shortcut::snapshot);
             expect (shortcutFor ('m', false, false, false, false) == Shortcut::monoFold);
             expect (shortcutFor ('f', false, false, false, false) == Shortcut::fitToScreen);
+            expect (shortcutFor ('c', false, false, false, false) == Shortcut::screenshot);   // 1.1
+            expect (shortcutFor ('c', true, false, false, false) == Shortcut::none);          // Ctrl+C = the DAW's copy
 
             expect (shortcutFor ('s', true, false, false, false) == Shortcut::none);    // Ctrl+S = the DAW's save
             expect (shortcutFor ('S', false, false, false, true) == Shortcut::none);    // Shift+S

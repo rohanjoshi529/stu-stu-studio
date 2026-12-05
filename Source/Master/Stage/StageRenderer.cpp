@@ -447,7 +447,9 @@ void StageRenderer::drawLabels (juce::OpenGLContext& context, const StageSnapsho
 {
     const int fbW = juce::roundToInt (frame.width * frame.renderScale);
     const int fbH = juce::roundToInt (frame.height * frame.renderScale);
-    std::unique_ptr<juce::LowLevelGraphicsContext> glGraphics (juce::createOpenGLGraphicsContext (context, fbW, fbH));
+    std::unique_ptr<juce::LowLevelGraphicsContext> glGraphics (frame.targetFrameBuffer != 0
+                                                                   ? juce::createOpenGLGraphicsContext (context, frame.targetFrameBuffer, fbW, fbH)
+                                                                   : juce::createOpenGLGraphicsContext (context, fbW, fbH));
 
     if (glGraphics == nullptr)
         return;
@@ -836,5 +838,9 @@ void StageRenderer::drawLabels (juce::OpenGLContext& context, const StageSnapsho
         g.drawText (frame.fpsText, juce::Rectangle<float> (W - 120.0f * s, H - 22.0f * s, 112.0f * s, 16.0f * s),
                     juce::Justification::centredRight, false);
     }
+
+    // Screenshot flash (the rest of the window flashes the same way).
+    if (frame.flashAlpha > 0.0f)
+        g.fillAll (juce::Colours::white.withAlpha (juce::jlimit (0.0f, 1.0f, frame.flashAlpha)));
 }
 }

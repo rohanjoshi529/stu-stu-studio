@@ -110,7 +110,10 @@ MasterView::MasterView (StuProcessor& p)
     settingsTab.setTooltip ("What the 3D view shows, the loudness target, target tolerances, Hold, low-power mode");
     tracksTab.onClick   = [this] { showSettings = false; resized(); repaint(); };
     settingsTab.onClick = [this] { showSettings = true;  resized(); repaint(); };
-    addChildComponent (settingsPanel);
+    settingsPanel.setVisible (true);
+    settingsViewport.setViewedComponent (&settingsPanel, false);
+    settingsViewport.setScrollBarsShown (true, false);
+    addChildComponent (settingsViewport);
     settingsPanel.onChange = [this] (const SettingsPanel::Values& v)
     {
         stageState.depthSource = v.source;
@@ -373,14 +376,20 @@ void MasterView::resized()
         trackList.setBounds (inner);
         trackList.setVisible (! showSettings);
         settingsPanel.setUiScale (s);
-        settingsPanel.setBounds (inner);
-        settingsPanel.setVisible (showSettings);
+        settingsViewport.setScrollBarThickness (juce::jmax (8, ipx (10.0f)));
+        settingsViewport.setBounds (inner);
+        {
+            const int needed = settingsPanel.getNeededHeight (inner.getWidth());
+            const int w = needed > inner.getHeight() ? inner.getWidth() - settingsViewport.getScrollBarThickness() : inner.getWidth();
+            settingsPanel.setBounds (0, 0, w, juce::jmax (inner.getHeight(), settingsPanel.getNeededHeight (w)));
+        }
+        settingsViewport.setVisible (showSettings);
     }
     else
     {
         sideArea = {};
         trackList.setVisible (false);
-        settingsPanel.setVisible (false);
+        settingsViewport.setVisible (false);
         tracksTab.setVisible (false);
         settingsTab.setVisible (false);
     }
@@ -1043,8 +1052,9 @@ bool MasterView::handleShortcut (tools::Shortcut shortcut)
             return true;
         }
 
-        case Shortcut::fitToScreen:   // fit and help: handled by the editor
+        case Shortcut::fitToScreen:   // fit, help and screenshot: handled by the editor
         case Shortcut::help:
+        case Shortcut::screenshot:
         case Shortcut::none:
         default:
             return false;

@@ -8,7 +8,7 @@ Guidance for Claude (and any developer) working on this repository.
 - Branding: every window's header shows **"Stu-Stu-Studio"** with **"Designed by R.J."**
   beneath it. Clicking the title opens an About box with the version.
   Manufacturer name in DAWs: **R.J.** Category: Analyzer.
-- Current version: see `project(... VERSION ...)` in `CMakeLists.txt` (1.0.0). The release
+- Current version: see `project(... VERSION ...)` in `CMakeLists.txt` (1.1.0). The release
   workflow checks that a pushed tag `vX.Y.Z` matches it.
 - **Licence: GNU AGPLv3** (`LICENSE`), because JUCE is used under its AGPLv3 option. The repo
   must stay public and every release must have its source. Third-party notices: `CREDITS.txt`
@@ -32,7 +32,8 @@ There is ONE plug-in with a **Mode** switch, saved in its state:
 2. Then the other popular Windows DAWs: Ableton Live, FL Studio, Cubase, Studio One,
    Reaper, Bitwig.
 - Windows 64-bit VST3 (+ Standalone for testing) for now. Keep all code cross-platform
-  (only JUCE APIs, no Windows-only calls) so a macOS build (VST3/AU) can be added later.
+  (only JUCE APIs, no Windows-only calls - the one exception is the screenshot clipboard in
+  `Source/Shared/ImageClipboard.cpp`, behind `JUCE_WINDOWS`) so a macOS build (VST3/AU) can be added later.
 
 ## Track mode: mix controls and measurements
 Signal order in every instance (`Source/Track/TrackChain.h`): mono→stereo up-mix (if the
@@ -138,6 +139,8 @@ track is mono in / stereo out) → Volume & Pan (Track mode only) → measure.
   2 s clip ring, 3 s trails, forgetting tracks.
 - `Tests/PluginTests.cpp` (`StuStuStudioPluginTests`, juce_audio_utils + juce_opengl): the whole
   plug-in driven like a DAW (see Building and testing). `StuProcessor::runLinkTickForTests`.
+- `Tests/ScreenshotTests.cpp`: screenshots (names, folders, footer, compose, DIB, save, state, C key,
+  editor end-to-end at several sizes, 1x/2x).
 - `Tests/MixToolsTests.cpp`: target change/label/tolerance, apply plan + range limits, pan nudge
   convergence, hold averages (energy, weighted pan, windows, reset), crowding, L/R weight, mono
   loss (centred / wide / phase), shortcuts (plain keys only), saved state round trip + junk,
@@ -269,6 +272,33 @@ track is mono in / stereo out) → Volume & Pan (Track mode only) → measure.
   spheres, background) and the track list columns/titles (`TrackList::columnTooltip`) too.
 - The header title never truncates: the Ch/Mode/Size boxes narrow (to 70%) first, then the
   text shrinks.
+
+## Screenshots (1.1, Master mode)
+- Camera button in the header (`HeaderBar::CameraButton`, Master mode only) or **C**
+  (`tools::Shortcut::screenshot`; plain key only, so Ctrl+C still goes to the DAW).
+- Flow (`StuEditor::takeScreenshot` / `finishScreenshot` / `screenshotSaved`):
+  1. `StageView::requestScreenshot (factor, callback)`: the next GL frame is read back with
+     glReadPixels on the GL thread (2x: drawn again into an `OpenGLFrameBuffer` at double
+     render scale, falls back to 1x if too big) and posted to the message thread.
+     1.5 s timeout / no OpenGL / stage hidden -> the window alone.
+  2. Message thread: `createComponentSnapshot` at the real pixel scale
+     (`getApproximateScaleFactorForComponent` x 1 or 2) - vector drawing, quick.
+  3. Background `ThreadPool` (1 thread, shared): `shot::compose` (GL picture into the stage
+     rectangle, footer), PNG encode, save, Windows DIB bytes (`Source/Shared/Screenshot.*`, testable).
+  4. Message thread: clipboard (`ImageClipboard.cpp`: CF_DIB + "PNG" format; the ONE place with
+     Windows API calls, under `JUCE_WINDOWS`; other systems: no-op) and the toast.
+- Feedback (`ScreenshotFeedback.*`): white flash (2D part; the stage flashes itself via
+  `FrameInfo::flashAlpha`), toast "Saved – click to open folder" in the header (never over the
+  stage), click = `File::revealToUser`.
+- Footer: "Stu-Stu-Studio · Designed by R.J.", date/time, integrated LUFS, true peak (max).
+- File name `Stu-Stu-Studio YYYY-MM-DD HH-MM-SS.png` (+ " (2)"...), default folder
+  Pictures\Stu-Stu-Studio.
+- State: `screenshotScale` (1/2), `screenshotFooter` (bool, default true). The folder is per
+  computer: key `screenshotFolder` in the LastSizeStore settings file ("" = default).
+- Settings tab rows: Screenshot size, Save screenshots to (menu: choose / default / open), footer.
+  The Settings panel scrolls (Viewport) when the window is small.
+- Tests: `Tests/ScreenshotTests.cpp` (in the plug-in test program). `STU_TEST_ON_DESKTOP=1` puts
+  the window on screen so the OpenGL readback is used; `STU_TEST_SCREENSHOT_DIR` keeps the PNGs.
 
 ## Release
 - `packaging/installer.iss` (Inno Setup 6): product "Stu-Stu-Studio", publisher "Stu-Stu-Studio,

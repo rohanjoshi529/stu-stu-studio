@@ -3,6 +3,8 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "Master/MixTools.h"
 
+namespace stu::stage { class StageView; }
+
 namespace stu
 {
     /** Base for the body of the window in each mode (Track/TrackView, Master/MasterView).
@@ -27,6 +29,9 @@ namespace stu
         /** A keyboard shortcut (only when the plug-in window has the keyboard).
             Return false if this mode doesn't use it: the key then goes back to the DAW. */
         virtual bool handleShortcut (tools::Shortcut) { return false; }
+
+        /** Screenshots: the OpenGL 3D view to read back (nullptr = this mode has none). */
+        virtual stage::StageView* getStageForScreenshot() { return nullptr; }
 
     protected:
         /** A base size (at the default window size) multiplied by the UI scale. */

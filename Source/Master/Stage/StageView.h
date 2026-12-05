@@ -2,6 +2,7 @@
 
 #include <juce_opengl/juce_opengl.h>
 #include "StageRenderer.h"
+#include "Shared/Screenshot.h"
 
 namespace stu::stage
 {
@@ -63,6 +64,17 @@ namespace stu::stage
 
         /** For testing / screenshots: the next rendered frame, at full pixel resolution. */
         void requestCapture (std::function<void (juce::Image)>);
+
+        /** Screenshot: reads the next frame back from OpenGL on the OpenGL thread and hands the
+            raw pixels to `callback` on the message thread. `factor` 2 renders that frame a second
+            time, offscreen, at twice the window's real pixel resolution (if the graphics card
+            can't, it falls back to 1x). Returns false if the 3D view isn't drawing (hidden,
+            paused or without OpenGL): then take the picture without it. */
+        bool requestScreenshot (float factor, std::function<void (shot::GLPixels)> callback);
+
+        /** Screenshot feedback: a short white flash over the 3D view. */
+        void flash();
+        static constexpr double flashMs = 220.0;
         bool hasRenderedAFrame() const noexcept          { return framesRendered.load() > 0; }
 
         //== Component ============================================================
@@ -91,6 +103,7 @@ namespace stu::stage
         void handleAsyncUpdate() override;
 
         void updateRendering();
+        shot::GLPixels readScreenshotPixels (const FrameInfo&, float factor);   // OpenGL thread
         void layOutButtons();
         int buttonAt (juce::Point<float>) const;
         const StageTrack* pickTrack (juce::Point<float>) const;
@@ -111,6 +124,9 @@ namespace stu::stage
         bool showFps = false;
         bool lowPowerFrame = false;   // copy of lowPower for the OpenGL thread
         std::function<void (juce::Image)> captureCallback;
+        std::function<void (shot::GLPixels)> screenshotCallback;
+        float screenshotFactor = 1.0f;
+        double flashStartMs = -1.0e9;
         juce::String problem;
 
         // OpenGL thread only.

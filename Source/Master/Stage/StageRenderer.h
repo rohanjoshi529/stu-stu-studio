@@ -26,6 +26,8 @@ namespace stu::stage
         std::vector<OverlayButton> buttons;
         juce::String fpsText;
         bool lowPower = false;         // skip glows
+        unsigned int targetFrameBuffer = 0;   // 0 = the window; otherwise an offscreen framebuffer (2x screenshots)
+        float flashAlpha = 0.0f;       // screenshot flash: white over everything, fading out
     };
 
     /** Draws the stage with OpenGL 3.2 core: one small shader program draws every

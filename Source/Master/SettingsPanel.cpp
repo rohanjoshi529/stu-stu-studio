@@ -1,5 +1,6 @@
 #include "SettingsPanel.h"
 #include "Shared/Theme.h"
+#include "Shared/Screenshot.h"
 
 namespace stu
 {
@@ -62,10 +63,23 @@ SettingsPanel::SettingsPanel (StuProcessor& p) : processor (p)
     lowPowerButton.setTooltip ("Draws 30 times per second instead of 60, without glow and trails: "
                                "for slower computers or laptops on battery.");
 
+    shotSizeBox.addItem ("Window resolution", 1);
+    shotSizeBox.addItem ("2x (sharper for sharing)", 2);
+    shotSizeBox.setTooltip ("Screenshot size. Window resolution = exactly the pixels you see (Windows display "
+                            "scaling included). 2x = twice as wide and tall, sharp when shared or zoomed.");
+    shotFooterButton.setTooltip ("Adds a small strip under each screenshot: \"Stu-Stu-Studio \xc2\xb7 Designed by R.J.\", "
+                                 "the date and time, and the mix's integrated loudness and true peak.");
+    shotFolderButton.setTooltip ("Where screenshots are saved (for all projects on this computer). Click to choose "
+                                 "another folder, go back to the default (Pictures\\Stu-Stu-Studio) or open it.");
+    shotFolderButton.onClick = [this] { showFolderMenu(); };
+    shotSizeBox.onChange = [this] { screenshotChanged(); };
+    shotFooterButton.onClick = [this] { screenshotChanged(); };
+
     rows = { { "Front / back shows", &sourceBox }, { "Measured", &depthModeBox }, { "Depth range", &spanBox },
              { "Loudness target", &targetBox }, { "Target: level within", &levelTolBox },
              { "Target: pan within", &panTolBox }, { "Hold averages over", &holdBox },
-             { {}, &trailsButton }, { {}, &lowPowerButton } };
+             { {}, &trailsButton }, { {}, &lowPowerButton },
+             { "Screenshot size", &shotSizeBox }, { "Save screenshots to", &shotFolderButton }, { {}, &shotFooterButton } };
 
     for (auto* box : { &sourceBox, &depthModeBox, &spanBox, &levelTolBox, &panTolBox, &holdBox })
         box->onChange = [this] { changed(); };
@@ -119,6 +133,64 @@ void SettingsPanel::setValues (const Values& v)
     trailsButton.setEnabled (! v.lowPower);
     lowPowerButton.setToggleState (v.lowPower, juce::dontSendNotification);
     syncTarget();
+    syncScreenshot();
+}
+
+//==============================================================================
+void SettingsPanel::syncScreenshot()
+{
+    const auto shot = processor.getScreenshotSettings();
+    const int id = shot.doubleSize ? 2 : 1;
+
+    if (shotSizeBox.getSelectedId() != id && ! shotSizeBox.isPopupActive())
+        shotSizeBox.setSelectedId (id, juce::dontSendNotification);
+
+    shotFooterButton.setToggleState (shot.footer, juce::dontSendNotification);
+
+    const auto folder = shot::folderFor (lastSizes->getScreenshotFolder());
+    const auto text = folder.getFullPathName();
+
+    if (shotFolderButton.getButtonText() != text)
+        shotFolderButton.setButtonText (text);
+}
+
+void SettingsPanel::screenshotChanged()
+{
+    ScreenshotSettings s;
+    s.doubleSize = shotSizeBox.getSelectedId() == 2;
+    s.footer = shotFooterButton.getToggleState();
+    processor.setScreenshotSettings (s);
+}
+
+void SettingsPanel::setFolder (const juce::String& path)
+{
+    lastSizes->setScreenshotFolder (path);
+    syncScreenshot();
+}
+
+void SettingsPanel::showFolderMenu()
+{
+    const auto current = shot::folderFor (lastSizes->getScreenshotFolder());
+    juce::PopupMenu menu;
+    menu.addItem ("Choose another folder...", [this, current]
+    {
+        folderChooser = std::make_unique<juce::FileChooser> ("Save Stu-Stu-Studio screenshots in this folder",
+                                                             current.isDirectory() ? current : current.getParentDirectory());
+        juce::Component::SafePointer<SettingsPanel> safeThis (this);
+        folderChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories,
+                                    [safeThis] (const juce::FileChooser& fc)
+                                    {
+                                        if (safeThis == nullptr)
+                                            return;
+
+                                        if (const auto dir = fc.getResult(); dir != juce::File() && dir.isDirectory())
+                                            safeThis->setFolder (dir.getFullPathName());
+                                    });
+    });
+    menu.addItem ("Use the default (" + shot::defaultFolder().getFullPathName() + ")",
+                  lastSizes->getScreenshotFolder().isNotEmpty(), false, [this] { setFolder ({}); });
+    menu.addItem ("Open this folder", current.isDirectory(), false, [current] { current.startAsProcess(); });
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&shotFolderButton));
 }
 
 void SettingsPanel::syncTarget()
@@ -155,35 +227,64 @@ void SettingsPanel::setUiScale (float s)
 
 void SettingsPanel::resized()
 {
-    auto area = getLocalBounds().reduced (juce::roundToInt (4.0f * uiScale), 0);
+    layOut (getWidth(), true);
+}
+
+int SettingsPanel::getNeededHeight (int width) const
+{
+    return const_cast<SettingsPanel*> (this)->layOut (width, false);
+}
+
+int SettingsPanel::layOut (int width, bool apply)
+{
+    auto area = juce::Rectangle<int> (width, 100000).reduced (juce::roundToInt (4.0f * uiScale), 0);
+    const int top = area.getY();
     const int rowH = juce::roundToInt (26.0f * uiScale), gap = juce::roundToInt (6.0f * uiScale);
     const bool stacked = (float) area.getWidth() / uiScale < 330.0f;   // label above the control when narrow
     const int labelW = juce::roundToInt ((float) area.getWidth() * 0.42f);
-    labelAreas.clear();
 
-    for (auto& r : rows)
+    if (apply)
+        labelAreas.clear();
+
+    for (size_t i = 0; i < rows.size(); ++i)
     {
+        auto& r = rows[i];
+        juce::Rectangle<int> label, control;
+
+        if (i == 9)   // the screenshot rows start here: a little space before them
+            area.removeFromTop (gap * 2);
+
         if (r.label.isEmpty())
         {
-            r.control->setBounds (area.removeFromTop (rowH));
-            labelAreas.push_back ({});
+            control = area.removeFromTop (rowH);
         }
         else if (stacked)
         {
-            labelAreas.push_back (area.removeFromTop (juce::roundToInt (18.0f * uiScale)));
-            r.control->setBounds (area.removeFromTop (rowH));
+            label = area.removeFromTop (juce::roundToInt (18.0f * uiScale));
+            control = area.removeFromTop (rowH);
         }
         else
         {
             auto row = area.removeFromTop (rowH);
-            labelAreas.push_back (row.removeFromLeft (labelW));
-            r.control->setBounds (row);
+            label = row.removeFromLeft (labelW);
+            control = row;
+        }
+
+        if (apply)
+        {
+            labelAreas.push_back (label);
+            r.control->setBounds (control);
         }
 
         area.removeFromTop (gap);
     }
 
-    noteArea = area.removeFromTop (juce::roundToInt (60.0f * uiScale));
+    const auto note = area.removeFromTop (juce::roundToInt (60.0f * uiScale));
+
+    if (apply)
+        noteArea = note;
+
+    return note.getBottom() - top;
 }
 
 void SettingsPanel::paint (juce::Graphics& g)

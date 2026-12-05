@@ -11,7 +11,7 @@
 
 cmake_minimum_required(VERSION 3.22)
 
-project(StuStuStudio VERSION 1.0.0 LANGUAGES C CXX)
+project(StuStuStudio VERSION 1.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -65,6 +65,9 @@ set(STU_PLUGIN_SOURCES
     Source/Shared/HeaderBar.cpp
     Source/Shared/AboutOverlay.cpp
     Source/Shared/HelpOverlay.cpp
+    Source/Shared/Screenshot.cpp
+    Source/Shared/ImageClipboard.cpp
+    Source/Shared/ScreenshotFeedback.cpp
     Source/Shared/Theme.cpp
     Source/Shared/WindowSizing.cpp
     Source/Track/TrackView.cpp
@@ -155,6 +158,7 @@ if(STU_BUILD_TESTS)
     target_sources(StuStuStudioPluginTests PRIVATE
         Tests/PluginTestMain.cpp
         Tests/PluginTests.cpp
+        Tests/ScreenshotTests.cpp
         ${STU_PLUGIN_SOURCES})
 
     target_include_directories(StuStuStudioPluginTests PRIVATE Source)

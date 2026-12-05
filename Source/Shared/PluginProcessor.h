@@ -56,6 +56,16 @@ namespace stu
         }
     };
 
+    /** Master mode's screenshot choices (saved in the state; the folder is saved per computer
+        instead, in the app settings file, see sizing::LastSizeStore). */
+    struct ScreenshotSettings
+    {
+        bool doubleSize = false;   // 2x the window's real pixel resolution, for sharp sharing
+        bool footer = true;        // stamp "Stu-Stu-Studio · Designed by R.J.", date/time, loudness below the picture
+
+        bool operator== (const ScreenshotSettings& o) const noexcept { return doubleSize == o.doubleSize && footer == o.footer; }
+    };
+
     class StuProcessor final : public juce::AudioProcessor,
                                public juce::ChangeBroadcaster,   // tells the editor about mode / state changes
                                private juce::Timer                // publishes to / listens for the link, 30x per second
@@ -129,6 +139,10 @@ namespace stu
         StageState getStageState() const;
         void setStageState (const StageState&);
 
+        //== Master mode: screenshots (any thread) ====================================
+        ScreenshotSettings getScreenshotSettings() const noexcept   { return { screenshotDouble.load(), screenshotFooter.load() }; }
+        void setScreenshotSettings (const ScreenshotSettings&);
+
         //== Master mode: mixing tools (targets, hold, snapshots, mono fold) ===========
         tools::MixToolsState getMixTools() const;
         void setMixTools (const tools::MixToolsState&);   // message thread
@@ -172,6 +186,7 @@ namespace stu
 
         std::atomic<int> channel { 1 };
         std::atomic<bool> bus { false };
+        std::atomic<bool> screenshotDouble { false }, screenshotFooter { true };
         std::atomic<int> targetPreset { 0 };
         std::atomic<float> customTargetLufs { mix::defaultCustomLufs };
         std::array<std::atomic<float>, mix::numTargetPresets> ceilings { mix::defaultCeilingDbtp, mix::defaultCeilingDbtp,

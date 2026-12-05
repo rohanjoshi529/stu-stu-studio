@@ -16,6 +16,7 @@ namespace stu
         std::function<void()> onTitleClicked;
         std::function<void()> onSizeButtonClicked;
         std::function<void()> onHelpClicked;
+        std::function<void()> onScreenshotClicked;   // the camera button (Master mode only)
         std::function<void (PluginMode)> onModeChosen;
         std::function<void (int)> onChannelChosen;
 
@@ -23,6 +24,7 @@ namespace stu
         void setChannel (int channel);
         void setUiScale (float);
         juce::Component& getSizeButton() noexcept   { return sizeButton; }
+        juce::Button& getScreenshotButton() noexcept { return cameraButton; }
 
         /** Header height for a mode at a given UI scale. */
         static int heightFor (PluginMode, float uiScale);
@@ -40,7 +42,17 @@ namespace stu
             std::function<void()> onClick;
         };
 
+        /** A camera drawn with paths (sharp at any size). */
+        class CameraButton final : public juce::Button
+        {
+        public:
+            CameraButton() : juce::Button ("Screenshot") {}
+            void paintButton (juce::Graphics&, bool isOver, bool isDown) override;
+        };
+
         Title title;
+        CameraButton cameraButton;
+        PluginMode mode = PluginMode::track;
         juce::ComboBox modeBox, channelBox;
         juce::TextButton sizeButton { "Size" }, helpButton { "?" };
         float uiScale = 1.0f;

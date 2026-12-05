@@ -1,4 +1,4 @@
-Stu-Stu-Studio 1.0  -  3D mix visualizer
+Stu-Stu-Studio 1.1  -  3D mix visualizer
 Designed by R.J.
 ========================================
 
@@ -16,7 +16,7 @@ WHAT'S IN THIS ZIP
   README-INSTALL.txt           This file.
   LICENSE.txt, CREDITS.txt     The licence and third-party notices.
 
-  There is also an installer, Stu-Stu-Studio-1.0.0-Setup.exe, on the
+  There is also an installer, Stu-Stu-Studio-1.1.0-Setup.exe, on the
   download page. It does step 1 below for you and adds an uninstaller
   (Windows Settings > Apps > Stu-Stu-Studio > Uninstall).
 
@@ -25,7 +25,7 @@ The plug-in is 64-bit VST3 for Windows. Nothing else needs installing.
 
 1. INSTALL
 ----------
-  Easiest: run Stu-Stu-Studio-1.0.0-Setup.exe and click Next. Windows may
+  Easiest: run Stu-Stu-Studio-1.1.0-Setup.exe and click Next. Windows may
   say "Windows protected your PC" because the installer is not code-signed:
   click "More info" > "Run anyway". Then go to step 3.
 
@@ -204,6 +204,15 @@ The plug-in is 64-bit VST3 for Windows. Nothing else needs installing.
   trails, and LOW POWER (30 frames per second, no glow or trails - for
   laptops). All saved with the project.
 
+  SCREENSHOTS (Master window, new in 1.1): click the camera button at the
+  top (or press C). The picture - the 3D view and all the panels, exactly as
+  you see them - is saved as a PNG in Pictures\Stu-Stu-Studio, named like
+  "Stu-Stu-Studio 2026-12-05 14-32-10.png", AND copied, so you can paste it
+  straight into a message or e-mail with Ctrl+V. Click "Saved - click to
+  open folder" to see the file. The Settings tab has the size (window
+  resolution, or 2x for sharp sharing), a footer with the date, integrated
+  loudness and true peak (on by default), and the folder.
+
   HELP: press ? (or click the ? button) for a plain-language explanation of
   everything. Hover over any button or number for a short tip.
 
@@ -211,9 +220,9 @@ The plug-in is 64-bit VST3 for Windows. Nothing else needs installing.
     1 / 2 / 3  Front / Top / Free 3D view     T  set a target
     H          Hold on / off                   S  save a snapshot
     M          Mono fold on / off              F  fit the window to the screen
-    ?          help
+    C          screenshot                      ?  help
   They only work after you click inside the plug-in window. All other keys
-  (Space, Ctrl+S, ...) and these letters with Ctrl / Alt / Shift go to your
+  (Space, Ctrl+S, Ctrl+C, ...) and these letters with Ctrl / Alt / Shift go to your
   DAW as usual. F also works in Track mode.
 
   Window size:

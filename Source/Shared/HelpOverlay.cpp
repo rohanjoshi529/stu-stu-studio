@@ -74,12 +74,18 @@ std::vector<std::pair<juce::String, juce::String>> HelpOverlay::sectionsFor (Plu
           "you forgot some). Reset starts the measurements again." },
         { "Settings tab (side panel)",
           "What decides front / back (loudness, RMS or peak), relative or absolute, how far the stage reaches, the "
-          "loudness target, how close counts as on target, Hold's time, trails, and Low power (30 frames per second, "
-          "no glow, no trails) for slower computers or laptops on battery. The 3D view stops drawing completely while "
+          "loudness target, how close counts as on target, Hold's time, trails, Low power (30 frames per second, "
+          "no glow, no trails) for slower computers or laptops on battery, and the screenshot size, footer and folder. The 3D view stops drawing completely while "
           "its window is closed." },
+        { "Screenshots (C)",
+          "The camera button in the header (or C) saves exactly what you see - the 3D view and everything around it - "
+          "as a PNG picture in Pictures\\Stu-Stu-Studio, and copies it so you can paste it straight into a message "
+          "(Ctrl+V). The window flashes and \"Saved - click to open folder\" appears at the top; click it to see the "
+          "file. In the Settings tab: the size (window resolution, or 2x for sharp sharing), a footer with the name, "
+          "date, integrated loudness (LUFS) and true peak, and another folder." },
         { "Keys",
-          "After clicking in the window: 1 / 2 / 3 views, T target, H hold, S snapshot, M mono fold, F fit to screen, "
-          "? help. Anything else (Space, Ctrl+S, ...) goes to your DAW as usual." },
+          "After clicking in the window: 1 / 2 / 3 views, T target, H hold, S snapshot, M mono fold, C screenshot, "
+          "F fit to screen, ? help. Anything else (Space, Ctrl+S, ...) goes to your DAW as usual." },
     };
 }
 

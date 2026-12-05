@@ -1,9 +1,9 @@
-# Stu-Stu-Studio 1.0 — manual test checklist (Windows)
+# Stu-Stu-Studio 1.1 — manual test checklist (Windows)
 
 Use this when trying a new build in a DAW. It takes about 15 minutes per DAW.
 Tick each box; if something fails, write down what you did and what you saw (a screenshot helps).
 
-**Before you start:** install with `Stu-Stu-Studio-1.0.0-Setup.exe` (or copy the `.vst3` folder into
+**Before you start:** install with `Stu-Stu-Studio-1.1.0-Setup.exe` (or copy the `.vst3` folder into
 `C:\Program Files\Common Files\VST3`), then rescan plug-ins (how: `README-INSTALL.txt`, section 2).
 Make a test project with **4 tracks**: drums (stereo), bass (mono), vocal (mono), synth pad (stereo), plus one
 **bus / group** that two of them feed into. Play a loop.
@@ -55,6 +55,17 @@ need to test them by hand.
 ### A7. Keyboard
 - [ ] Click inside the Master window, press **2**: Top view. **H**: Hold. **Space**: the DAW plays/stops (the key went to the DAW). **Ctrl+S**: the DAW saves.
 
+### A7b. Screenshots (Master mode, new in 1.1)
+- [ ] Click the **camera** button (header, left of Master): the window flashes, "Saved – click to open folder · copied" appears at the top.
+- [ ] Click the message: File Explorer opens `Pictures\Stu-Stu-Studio` with the new file selected, named like `Stu-Stu-Studio 2026-12-05 14-32-10.png`.
+- [ ] Open the PNG: the 3D view **is in the picture** (not black) along with the panels; the footer shows the date, Integrated and True peak.
+- [ ] Paste (**Ctrl+V**) into WhatsApp / Discord / an e-mail / Paint: the same picture appears.
+- [ ] Click in the Master window, press **C**: another picture. In a Track window, **C** does nothing in the plug-in (it goes to the DAW).
+- [ ] Size **50%**, **200%** and **Fit to screen**: each picture has the window's size in pixels (e.g. 1200x800 at 100% with Windows scaling 100% → 1200 x 826 with the footer; at 150% Windows scaling → 1800 x 1239). Please confirm.
+- [ ] Settings tab → Screenshot size **2x**: the picture is twice as wide and sharp (not blurry). Footer off: no strip at the bottom.
+- [ ] Settings tab → Save screenshots to → Choose another folder: the next picture goes there; "Use the default" goes back. A new project remembers the folder.
+- [ ] While taking screenshots during playback: no audio clicks, the window doesn't freeze.
+
 ### A8. Performance (do this once, in your main DAW)
 - [ ] 64 tracks with Track mode + 1 Master, Master window open, **fps** button on: about 60 fps (Low power: about 30).
 - [ ] The DAW's CPU meter barely moves when adding Track instances.
@@ -70,6 +81,7 @@ need to test them by hand.
 - [ ] Track **name and colour** come from Waveform (also after renaming / recolouring, and after reloading the project).
 - [ ] Targets: move Waveform's fader until a target line turns green.
 - [ ] Rescan path: Settings → Plugins → "Scan for new plugins".
+- [ ] Screenshot (camera / **C**) with the Master window docked and floating; the C key isn't taken by Waveform when the plug-in window has the keyboard (click inside it first). Please confirm.
 
 ### B2. Ableton Live 11 / 12
 - **Placement:** last device on the track. Live's mixer Volume and Pan come **after** the devices, so keep them at 0 dB / C and mix with Stu-Stu-Studio's Volume/Pan (or put a **Utility** device before it).
@@ -122,3 +134,4 @@ need to test them by hand.
 - The 3D view's data for 64 and 128 tracks takes well under a millisecond per frame.
 - Both windows at 50%–300% and fit-to-screen (wide and tall): nothing sticks out or covers the 3D view; every button has a tooltip; **?** opens and closes the help.
 - Loudness, true peak and loudness range against the EBU test cases.
+- Screenshots: file names, " (2)" for two in one second, the default folder, the footer text, OpenGL picture placement, the clipboard bitmap, saving into a new folder, a clear message when the folder can't be made, settings saved with the project, the C key (Master only, Ctrl+C left to the DAW), and real screenshots from the window at 50%/100%/200%/fit at 1x and 2x (size checked).

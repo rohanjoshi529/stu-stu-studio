@@ -1,6 +1,7 @@
 #include "PluginEditor.h"
 #include "Track/TrackView.h"
 #include "Master/MasterView.h"
+#include "ImageClipboard.h"
 
 namespace stu
 {
@@ -58,6 +59,15 @@ bool StuEditor::keyPressed (const juce::KeyPress& key)
     if (help.isVisible())
         return false;
 
+    if (shortcut == tools::Shortcut::screenshot)
+    {
+        if (shownMode != PluginMode::master)
+            return false;   // Track mode: C goes to the DAW
+
+        takeScreenshot();
+        return true;
+    }
+
     return body != nullptr && body->handleShortcut (shortcut);
 }
 
@@ -109,6 +119,10 @@ StuEditor::StuEditor (StuProcessor& p)
     addChildComponent (help);
     help.onVisibilityChanged = [this] (bool) { overlayChanged(); };
     header.onHelpClicked = [this] { toggleHelp(); };
+    header.onScreenshotClicked = [this] { takeScreenshot(); };
+    addChildComponent (flash);
+    addChildComponent (toast);
+    screenshotTimeout.action = [this] { finishScreenshot ({}, screenshotGeneration); };
 
     rememberSize.action = [this]
     {
@@ -170,6 +184,9 @@ void StuEditor::resized()
     about.setBounds (getLocalBounds());
     help.setUiScale (s);
     help.setBounds (getLocalBounds());
+    flash.setBounds (getLocalBounds());
+    toast.setUiScale (s);
+    toast.setArea (header.getBounds().reduced (juce::roundToInt (8.0f * s), 0));
 
     // Remember this instance's size in its saved state...
     processor.setSavedEditorSize (shownMode, size);
@@ -239,6 +256,9 @@ void StuEditor::syncWithProcessor()
         shownMode = mode;
         about.hide();
         help.hide();
+        toast.hide();
+        screenshotPending = false;   // a 3D frame still on its way is ignored (see screenshotGeneration)
+        ++screenshotGeneration;
         buildBodyForMode();
 
         const juce::ScopedValueSetter<bool> internal (settingSizeInternally, true);
@@ -331,5 +351,130 @@ void StuEditor::fitToScreen()
     const auto screen = sizing::usableScreenArea (*this);
     resizeWindow ({ juce::roundToInt ((float) screen.getWidth()  * sizing::fitWidthFraction),
                     juce::roundToInt ((float) screen.getHeight() * sizing::fitHeightFraction) });
+}
+
+//==============================================================================
+// Screenshots
+//
+//  1. message thread: ask the 3D view for its next frame (read back from OpenGL on the
+//     OpenGL thread, at 1x or 2x the real pixel resolution);
+//  2. message thread, when it arrives (or after 1.5 s without it): draw the rest of the
+//     window with JUCE at the same resolution - quick, it's vector drawing;
+//  3. background thread: put the two together, add the footer, encode the PNG, save it
+//     and prepare the clipboard data;
+//  4. message thread: put it on the clipboard, show "Saved - click to open folder".
+//==============================================================================
+bool StuEditor::takeScreenshot()
+{
+    if (shownMode != PluginMode::master || body == nullptr || screenshotPending)
+        return false;
+
+    screenshotPending = true;
+    const int generation = ++screenshotGeneration;
+    const float factor = processor.getScreenshotSettings().doubleSize ? 2.0f : 1.0f;
+    juce::Component::SafePointer<StuEditor> safeThis (this);
+
+    auto* stage = body->getStageForScreenshot();
+    const bool asked = stage != nullptr
+                    && stage->requestScreenshot (factor, [safeThis, generation] (shot::GLPixels pixels)
+                                                 {
+                                                     if (safeThis != nullptr)
+                                                         safeThis->finishScreenshot (std::move (pixels), generation);
+                                                 });
+
+    if (asked)
+        screenshotTimeout.startTimer (1500);   // in case no frame comes (window minimised...)
+    else
+        finishScreenshot ({}, generation);     // no OpenGL drawing: the window alone
+
+    return true;
+}
+
+void StuEditor::finishScreenshot (shot::GLPixels stagePixels, int generation)
+{
+    if (! screenshotPending || generation != screenshotGeneration || body == nullptr)
+        return;
+
+    screenshotTimeout.stopTimer();
+    screenshotPending = false;
+    lastScreenshotHadOpenGLForTests = stagePixels.isValid();
+
+    const auto settings = processor.getScreenshotSettings();
+    const float factor = settings.doubleSize ? 2.0f : 1.0f;
+
+    // The window's real pixel resolution: Windows display scaling and any scaling by the DAW.
+    const float scale = juce::jlimit (0.25f, 8.0f, juce::Component::getApproximateScaleFactorForComponent (this) * factor);
+
+    // Not part of the picture.
+    toast.hide();
+    flash.setVisible (false);
+
+    auto window = juce::SoftwareImageType().convert (createComponentSnapshot (getLocalBounds(), true, scale));
+
+    juce::Rectangle<int> stageArea;
+    auto* stage = body->getStageForScreenshot();
+
+    if (stage != nullptr && stage->isShowing())
+    {
+        const auto r = getLocalArea (stage, stage->getLocalBounds()).toFloat() * scale;
+        stageArea = juce::Rectangle<int>::leftTopRightBottom (juce::roundToInt (r.getX()), juce::roundToInt (r.getY()),
+                                                               juce::roundToInt (r.getRight()), juce::roundToInt (r.getBottom()));
+    }
+
+    const auto meters = processor.getMeters().read();
+    shot::FooterInfo info;
+    info.time = juce::Time::getCurrentTime();
+    info.integratedLufs = meters.integratedLufs;
+    info.truePeakDb = meters.truePeakMaxDb;
+
+    const bool footer = settings.footer;
+    const float footerScale = scale * juce::jmax (0.8f, sizing::uiScaleFor (shownMode, { getWidth(), getHeight() }));
+    const auto folder = screenshotFolderForTests.isNotEmpty() ? juce::File (screenshotFolderForTests)
+                                                              : shot::folderFor (lastSizes->getScreenshotFolder());
+
+    // Feedback straight away; the saving happens meanwhile.
+    flash.start (stageArea.isEmpty() ? juce::Rectangle<int>() : getLocalArea (stage, stage->getLocalBounds()));
+
+    if (stage != nullptr)
+        stage->flash();
+
+    juce::Component::SafePointer<StuEditor> safeThis (this);
+    auto pixels = std::make_shared<shot::GLPixels> (std::move (stagePixels));
+
+    screenshotWorker->pool.addJob ([safeThis, window, pixels, stageArea, footer, info, footerScale, folder]
+    {
+        const auto picture = shot::compose (window, shot::imageFromGLPixels (*pixels), stageArea, footer, info, footerScale);
+        auto result = std::make_shared<shot::SaveResult> (shot::save (picture, folder, info.time));
+
+        juce::MessageManager::callAsync ([safeThis, result]
+        {
+            if (safeThis != nullptr)
+                safeThis->screenshotSaved (*result);
+        });
+    });
+}
+
+void StuEditor::screenshotSaved (const shot::SaveResult& result)
+{
+    bool copied = false;
+
+    if (! result.dib.isEmpty())
+        if (auto* peer = getPeer())
+            copied = shot::copyImageToClipboard (result.dib, result.png, peer->getNativeHandle());
+
+    juce::String text;
+
+    if (result.saved)
+        text = juce::String::fromUTF8 ("Saved \xe2\x80\x93 click to open folder");
+    else
+        text = "Couldn't save: " + result.error;
+
+    if (copied)
+        text << juce::String::fromUTF8 (" \xc2\xb7 copied");
+
+    toast.show (text, result.file, ! result.saved);
+
+    if (onScreenshotSaved)
+        onScreenshotSaved (result, copied);
 }
 }

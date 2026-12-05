@@ -20,9 +20,10 @@ Guide: [How to mix with Stu-Stu-Studio](packaging/How-to-mix-with-Stu-Stu-Studio
 **Build Windows** run → **Artifacts**.
 
 ## Status
-Version 1.0.0: Track and Master modes, loudness/peak/pan/width measurements (EBU R128,
+Version 1.0: Track and Master modes, loudness/peak/pan/width measurements (EBU R128,
 true peak, LRA), the 3D stage, targets, Hold, snapshots, mono fold, pan crowding,
-settings, help, Windows installer. Manual test list per DAW: [TESTING-CHECKLIST.md](TESTING-CHECKLIST.md).
+settings, help, Windows installer. Version 1.1.0 adds screenshots in Master mode
+(camera button or C: PNG in Pictures\\Stu-Stu-Studio, copied to the clipboard, optional 2x and footer). Manual test list per DAW: [TESTING-CHECKLIST.md](TESTING-CHECKLIST.md).
 
 ## Licence
 Free software under the **GNU Affero General Public License v3** ([LICENSE](LICENSE)).

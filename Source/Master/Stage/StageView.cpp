@@ -104,6 +104,32 @@ void StageView::requestCapture (std::function<void (juce::Image)> callback)
     captureCallback = std::move (callback);
 }
 
+bool StageView::requestScreenshot (float factor, std::function<void (shot::GLPixels)> callback)
+{
+    if (failed.load() || ! contextReady.load() || paused || ! isShowing() || framesRendered.load() == 0)
+        return false;
+
+    {
+        const juce::ScopedLock sl (lock);
+        screenshotCallback = std::move (callback);
+        screenshotFactor = juce::jlimit (1.0f, 4.0f, factor);
+    }
+
+    context.triggerRepaint();   // also in low-power mode: draw the frame now
+    return true;
+}
+
+void StageView::flash()
+{
+    {
+        const juce::ScopedLock sl (lock);
+        flashStartMs = juce::Time::getMillisecondCounterHiRes();
+    }
+
+    if (context.isAttached())
+        context.triggerRepaint();   // (low-power mode then carries on at 30 fps: enough for the fade)
+}
+
 //==============================================================================
 void StageView::updateRendering()
 {
@@ -645,6 +671,8 @@ void StageView::renderOpenGL()
 
     FrameInfo frame;
     std::function<void (juce::Image)> capture;
+    std::function<void (shot::GLPixels)> screenshot;
+    float factor = 1.0f;
 
     {
         const juce::ScopedLock sl (lock);
@@ -666,6 +694,13 @@ void StageView::renderOpenGL()
 
         capture = std::move (captureCallback);
         captureCallback = nullptr;
+        screenshot = std::move (screenshotCallback);
+        screenshotCallback = nullptr;
+        factor = screenshotFactor;
+
+        const double sinceFlash = nowMs - flashStartMs;
+        if (sinceFlash >= 0.0 && sinceFlash < flashMs)
+            frame.flashAlpha = 0.55f * (float) (1.0 - sinceFlash / flashMs);
     }
 
     frame.renderScale = (float) context.getRenderingScale();
@@ -708,5 +743,63 @@ void StageView::renderOpenGL()
 
         juce::MessageManager::callAsync ([capture, image] { capture (image); });
     }
+
+    if (screenshot != nullptr)
+    {
+        auto pixels = std::make_shared<shot::GLPixels> (readScreenshotPixels (frame, factor));
+        juce::MessageManager::callAsync ([screenshot, pixels] { screenshot (std::move (*pixels)); });
+    }
+}
+
+shot::GLPixels StageView::readScreenshotPixels (const FrameInfo& frame, float factor)
+{
+    // OpenGL thread. The frame was just drawn into the window's buffer: read it as is (1x),
+    // or draw it once more into an offscreen buffer at a higher resolution (2x).
+    const auto readBound = [] (int w, int h)
+    {
+        shot::GLPixels px;
+        px.width = juce::jmax (1, w);
+        px.height = juce::jmax (1, h);
+        px.rgba.resize ((size_t) px.width * (size_t) px.height * 4);
+        glPixelStorei (GL_PACK_ALIGNMENT, 1);
+        glReadPixels (0, 0, px.width, px.height, GL_RGBA, GL_UNSIGNED_BYTE, px.rgba.data());
+        return px;
+    };
+
+    const int w1 = juce::roundToInt (frame.width * frame.renderScale);
+    const int h1 = juce::roundToInt (frame.height * frame.renderScale);
+
+    if (factor > 1.01f)
+    {
+        FrameInfo big = frame;
+        big.renderScale = frame.renderScale * factor;
+        big.flashAlpha = 0.0f;
+        const int w2 = juce::roundToInt (frame.width * big.renderScale);
+        const int h2 = juce::roundToInt (frame.height * big.renderScale);
+
+        GLint maxSize = 0, maxViewport[2] = { 0, 0 };
+        glGetIntegerv (GL_MAX_TEXTURE_SIZE, &maxSize);
+        glGetIntegerv (GL_MAX_VIEWPORT_DIMS, maxViewport);
+        const int limit = juce::jmin ((int) maxSize, (int) maxViewport[0], (int) maxViewport[1]);
+
+        if (w2 > 0 && h2 > 0 && w2 <= limit && h2 <= limit)
+        {
+            juce::OpenGLFrameBuffer offscreen;
+
+            if (offscreen.initialise (context, w2, h2))
+            {
+                offscreen.makeCurrentRenderingTarget();
+                big.targetFrameBuffer = offscreen.getFrameBufferID();
+                renderer.render (context, drawn, big);
+                offscreen.makeCurrentRenderingTarget();   // the 2D text pass may have changed the binding
+                auto px = readBound (w2, h2);
+                offscreen.releaseAsRenderingTarget();
+                return px;
+            }
+        }
+        // Too big for this graphics card: fall back to the window's own resolution.
+    }
+
+    return readBound (w1, h1);
 }
 }

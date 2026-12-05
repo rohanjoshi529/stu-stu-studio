@@ -31,6 +31,7 @@ namespace stu
         /** An OpenGL view can't be drawn over, so it is hidden while the About box or the help is open. */
         void setCoveredByOverlay (bool covered) override   { stage.setPaused (covered); stage.setVisible (! covered); }
         bool handleShortcut (tools::Shortcut) override;
+        stage::StageView* getStageForScreenshot() override   { return &stage; }
 
         static constexpr int autoCollapseWidth = 900;
 
@@ -80,6 +81,7 @@ namespace stu
         MasterStrip strip;
         ToolsBar toolsBar;
         SettingsPanel settingsPanel { processor };
+        juce::Viewport settingsViewport;   // the settings scroll when the window is small
         juce::TextButton tracksTab { "Tracks" }, settingsTab { "Settings" };
         bool showSettings = false;
         std::unique_ptr<PanelToggle> panelToggle;

@@ -82,14 +82,44 @@ HeaderBar::HeaderBar()
     sizeButton.onClick = [this] { if (onSizeButtonClicked) onSizeButtonClicked(); };
     addAndMakeVisible (sizeButton);
 
+    cameraButton.setTooltip ("Screenshot (shortcut: C): saves exactly what you see as a PNG in Pictures\\Stu-Stu-Studio "
+                             "and copies it, so you can paste it straight into a message. Size, footer and folder: Settings tab.");
+    cameraButton.onClick = [this] { if (onScreenshotClicked) onScreenshotClicked(); };
+    cameraButton.setWantsKeyboardFocus (false);
+    addChildComponent (cameraButton);
+
     helpButton.setTooltip ("Help: what everything means, in plain language (shortcut: ?)");
     helpButton.onClick = [this] { if (onHelpClicked) onHelpClicked(); };
     helpButton.setWantsKeyboardFocus (false);
     addAndMakeVisible (helpButton);
 }
 
+void HeaderBar::CameraButton::paintButton (juce::Graphics& g, bool isOver, bool isDown)
+{
+    auto& lf = getLookAndFeel();
+    lf.drawButtonBackground (g, *this, findColour (juce::TextButton::buttonColourId), isOver, isDown);
+
+    // A small camera: body, lens, viewfinder bump.
+    const auto r = getLocalBounds().toFloat();
+    const float size = juce::jmin (r.getWidth(), r.getHeight()) * 0.56f;
+    const auto body = juce::Rectangle<float> (size, size * 0.68f).withCentre (r.getCentre().translated (0.0f, size * 0.06f));
+    const float line = juce::jmax (1.0f, size * 0.09f);
+    const auto colour = (isOver ? Colours::accent : Colours::text).withMultipliedAlpha (isEnabled() ? 1.0f : 0.4f);
+
+    juce::Path p;
+    p.addRoundedRectangle (body, size * 0.12f);
+    p.addRoundedRectangle (juce::Rectangle<float> (size * 0.34f, size * 0.16f)
+                               .withCentre ({ body.getCentreX(), body.getY() - size * 0.06f }), size * 0.04f);
+    g.setColour (colour);
+    g.strokePath (p, juce::PathStrokeType (line));
+    g.drawEllipse (juce::Rectangle<float> (size * 0.36f, size * 0.36f).withCentre (body.getCentre()), line);
+}
+
 void HeaderBar::setMode (PluginMode m)
 {
+    mode = m;
+    cameraButton.setVisible (m == PluginMode::master);
+    resized();
     modeBox.setSelectedId (m == PluginMode::master ? masterModeId : trackModeId, juce::dontSendNotification);
 }
 
@@ -135,13 +165,21 @@ void HeaderBar::resized()
     const int textW = juce::jmax (juce::GlyphArrangement::getStringWidthInt (Theme::font (titleH * 0.40f, true), "Stu-Stu-Studio"),
                                   juce::GlyphArrangement::getStringWidthInt (Theme::font (titleH * 0.27f), "Designed by R.J."));
     const int titleNeed = juce::roundToInt (titleH * 1.18f) + textW + 4;
-    const float boxesW = (52.0f + 88.0f + 66.0f) * s, fixedW = (float) (controlH + 4 * gap);
+    const bool camera = mode == PluginMode::master;
+    const float boxesW = (52.0f + 88.0f + 66.0f) * s, fixedW = (float) (controlH + 4 * gap + (camera ? controlH + gap : 0));
     const float squeeze = juce::jlimit (0.7f, 1.0f, ((float) area.getWidth() - fixedW - (float) titleNeed) / boxesW);
 
     sizeButton.setBounds (centreV (area.removeFromRight (juce::roundToInt (52.0f * s * squeeze))));
     area.removeFromRight (gap);
     helpButton.setBounds (centreV (area.removeFromRight (controlH)));
     area.removeFromRight (gap);
+
+    if (camera)
+    {
+        cameraButton.setBounds (centreV (area.removeFromRight (controlH)));
+        area.removeFromRight (gap);
+    }
+
     modeBox.setBounds (centreV (area.removeFromRight (juce::roundToInt (88.0f * s * squeeze))));
     area.removeFromRight (gap);
     channelBox.setBounds (centreV (area.removeFromRight (juce::roundToInt (66.0f * s * squeeze))));
