@@ -85,7 +85,6 @@ The plug-in is 64-bit VST3 for Windows. Nothing else needs installing.
 
   * Master mode - put ONE on the master bus. It collects every Track-mode
                   instance and shows the 3D view of your mix.
-                  (This first version is a preview: the 3D view is coming next.)
 
   Channel (Ch 1-8, top right): Track and Master instances only see each other
   on the same channel. Use a different channel for each open project.
@@ -96,33 +95,45 @@ The plug-in is 64-bit VST3 for Windows. Nothing else needs installing.
   submix or folder track that other tracks feed into. The Master then
   leaves it out of the coverage check, so nothing is counted twice.
 
-  Master window: lists every connected track with its live numbers.
-  Drag a track's Volume or Pan value up/down to change it on that track
-  (hold Shift for fine steps, double-click to reset). Greyed-out rows have
-  stopped updating, are bypassed, or get no audio. Tracks that are gone for
-  10 seconds disappear from the list.
+  MASTER WINDOW
+  -------------
+  The 3D stage (middle) shows your mix as if you were standing in front of it:
+    - Left/right = pan (marked L100, L50, C, R50, R100 on the floor).
+    - Front/back = loudness: louder tracks come forward. By default it is
+      relative to the loudest track (0 dB at the front, -30 dB at the back,
+      a line every 6 dB). Click "Relative dB" to switch to absolute LUFS.
+    - Each track is a glowing sphere in its colour, on a column showing its
+      level (with a small peak-hold mark). Bigger sphere = louder; wider
+      sphere = wider stereo. Above each: name, LUFS, peak and pan.
+    - Red ring = the track clipped (shown for 2 seconds). Grey and see-through
+      = not responding / bypassed / no audio. Wireframe = a bus.
+    - "Trails" shows where each sphere moved in the last 3 seconds.
+  Mouse: drag to turn the view, scroll to zoom, double-click a sphere to fly
+  to it, click a sphere to highlight it.
+  Buttons: "Front" (the listener's view), "Top" (a flat map of pan vs level
+  with exact numbers - best for balancing), "Free 3D". "fps" shows the
+  frame rate.
+  If the 3D view can't start (old graphics driver without OpenGL 3.2) it
+  says so; everything else still works. Updating the graphics driver
+  usually fixes it.
 
-  FULL MIX panel (the whole mix, measured on the master bus):
-    - Integrated: loudness since the start (or since Reset), in LUFS. This
-      is the number streaming services compare with their target.
-    - Short-term (last 3 s) and Momentary (last 0.4 s), in LUFS.
-    - Loudness range (LRA): how much the loudness varies, in LU.
-    - True peak (max): highest peak including peaks BETWEEN samples, in dBTP.
-      "OVER" means it went above your ceiling.
-    - Balance: how many dB louder one side is ("C" = even).
-    - Correlation (+1 mono, 0 unrelated, -1 phase problem) and Width.
-    - Reset: start measuring again (integrated, range, true peak).
+  TRACKS (side panel, right): every connected track with LUFS, peak, pan
+  and width. Click a column title to sort. Click a row to highlight that
+  sphere. The eye icon hides a track from the 3D view. Drag a Volume or Pan
+  value up/down to change it on that track (Shift = fine, double-click =
+  reset) - shown when the panel is wide enough. Click the thin bar with
+  the arrow to hide/show the panel; it hides itself in narrow windows.
 
-  TARGET panel: pick Streaming (-14 LUFS), Apple Music (-16), Loud / Club (-9)
-  or Custom (drag the Target value). Each has a true-peak Ceiling (default
-  -1.0 dBTP). It tells you how far off you are, e.g. "3.7 LU too loud: turn
-  down about 3.7 dB" and "True peak 0.4 dB over the -1.0 dBTP ceiling".
-
-  TRACKS & COVERAGE panel: compares the mix with the sum of all tracks that
-  have Stu-Stu-Studio. If a big part is missing it says "About X% of your mix
-  comes from tracks without Stu-Stu-Studio" - you probably forgot one.
-  This is an estimate: the same sound on two tracks, phase effects or
-  effects on the master bus can shift it.
+  MASTER PANEL (bottom): Integrated and Short-term loudness with how far
+  they are from your target (e.g. "+3.7 LU"), True peak against your
+  ceiling, Correlation, an L/R balance bar, Coverage %, the target menu
+  (Streaming -14, Apple Music -16, Loud / Club -9, Custom), the true-peak
+  Ceiling (default -1.0 dBTP), and Reset.
+    Coverage compares the mix with the sum of all tracks that have
+    Stu-Stu-Studio. If a big part is missing, the 3D view says "About X%
+    of your mix comes from tracks without Stu-Stu-Studio" - you probably
+    forgot one. This is an estimate (shared sounds, phase effects and
+    effects on the master bus can shift it).
 
   Window size:
   * Drag the bottom-right corner to resize.

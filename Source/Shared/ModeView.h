@@ -19,6 +19,10 @@ namespace stu
             }
         }
 
+        /** The About box covers (true) or uncovers (false) the window. Master mode pauses
+            its OpenGL view meanwhile (an OpenGL view can't be covered by other drawing). */
+        virtual void setCoveredByOverlay (bool) {}
+
     protected:
         /** A base size (at the default window size) multiplied by the UI scale. */
         float px (float base) const noexcept   { return base * uiScale; }

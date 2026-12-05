@@ -3,7 +3,7 @@
 # One plugin target with two modes (Track / Master). Code is split into:
 #   Source/Shared  — processor, editor shell, branding, theme, window sizing
 #   Source/Track   — Track-mode UI and per-track Volume/Pan
-#   Source/Master  — Master-mode UI (the 3D view will live here)
+#   Source/Master  — Master-mode UI and the 3D stage (Source/Master/Stage)
 #
 # JUCE is downloaded automatically with FetchContent. To use a JUCE copy that
 # is already on disk (the GitHub Actions workflow does this to cache it), pass
@@ -74,7 +74,11 @@ target_sources(StuStuStudio PRIVATE
     Source/Shared/Link/TrackLink.cpp
     Source/Shared/Link/LinkReader.cpp
     Source/Master/MasterView.cpp
-    Source/Master/TrackList.cpp)
+    Source/Master/MasterStrip.cpp
+    Source/Master/TrackList.cpp
+    Source/Master/Stage/StageModel.cpp
+    Source/Master/Stage/StageRenderer.cpp
+    Source/Master/Stage/StageView.cpp)
 
 target_include_directories(StuStuStudio PRIVATE Source)
 
@@ -88,6 +92,7 @@ target_compile_definitions(StuStuStudio PUBLIC
 target_link_libraries(StuStuStudio
     PRIVATE
         juce::juce_audio_utils
+        juce::juce_opengl
     PUBLIC
         juce::juce_recommended_config_flags
         juce::juce_recommended_lto_flags
@@ -110,6 +115,8 @@ if(STU_BUILD_TESTS)
         Tests/TrackMeasurementTests.cpp
         Tests/LinkTests.cpp
         Tests/MixMeasurementTests.cpp
+        Tests/StageTests.cpp
+        Source/Master/Stage/StageModel.cpp
         Source/Shared/Meters/LevelAnalyzer.cpp
         Source/Shared/Link/SharedMemory.cpp
         Source/Shared/Link/LinkHub.cpp

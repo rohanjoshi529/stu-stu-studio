@@ -2,20 +2,21 @@
 
 #include "Shared/ModeView.h"
 #include "Shared/PluginProcessor.h"
-#include "Shared/Readout.h"
 #include "MixAnalysis.h"
+#include "MasterStrip.h"
 #include "TrackList.h"
+#include "Stage/StageView.h"
 
 namespace stu
 {
-    /** Master mode's window (the 3D view comes later):
-          - the live list of connected tracks,
-          - "Full mix": loudness (integrated / short-term / momentary, LRA), true peak,
-            balance, correlation and width of the whole mix, with a Reset button,
-          - "Target": a loudness target + true-peak ceiling and how far off you are,
-          - "Tracks & coverage": the coverage check (how much of the mix comes from
-            tracks without Stu-Stu-Studio) and the connection status.
-        Panels rearrange for wide or tall windows. Updates 30x per second, only while shown. */
+    /** Master mode's window:
+          - the 3D stage (Stage/StageView) in the middle,
+          - the side panel on the right: the sortable track list (collapsible; it
+            collapses by itself in windows narrower than 900 px),
+          - the Master panel along the bottom (MasterStrip): loudness against the
+            target, true peak, correlation, balance, coverage, target controls.
+        Collects the shared track table ~30x per second (only while showing) and hands
+        the result to all three. Never touches the audio thread. */
     class MasterView final : public ModeView, private juce::Timer
     {
     public:
@@ -24,45 +25,44 @@ namespace stu
 
         void paint (juce::Graphics&) override;
         void resized() override;
+        void setCoveredByOverlay (bool covered) override   { stage.setPaused (covered); }
+
+        static constexpr int autoCollapseWidth = 900;
+
+        // For tests / screenshots.
+        stage::StageView& getStage() noexcept   { return stage; }
 
     private:
-        struct Line
-        {
-            juce::String text;
-            juce::Colour colour;
-            bool bold = false;
-            bool operator== (const Line& o) const   { return text == o.text && colour == o.colour && bold == o.bold; }
-        };
+        struct PanelToggle;
 
         void timerCallback() override;
         void refresh();
-        void refreshMeters (const MeterValues&);
-        void refreshTargetControls();
-        void updateTargetLines (const MeterValues&);
         void updateCoverage (const MeterValues&);
-        void drawPanel (juce::Graphics&, juce::Rectangle<int> area, const juce::String& title) const;
-        void drawLines (juce::Graphics&, juce::Rectangle<int> area, const std::vector<Line>&, float maxLineHeight) const;
-        void layOutReadouts (juce::Rectangle<int> area);
-        void layOutTarget (juce::Rectangle<int> area);
-        static void setUpBarSlider (juce::Slider&);
+        void saveStageState();
+        void toggleSidePanel();
+        void toggleHighlight (const stage::TrackId&);
+        bool isSidePanelOpen() const;
 
         StuProcessor& processor;
+        stage::StageView stage;
+        stage::StageModel model;
         TrackList trackList;
+        MasterStrip strip;
+        std::unique_ptr<PanelToggle> panelToggle;
 
-        Readout integrated { "Integrated" }, shortTerm { "Short-term" }, momentary { "Momentary" },
-                range { "Loudness range" }, truePeak { "True peak (max)" }, balance { "Balance" },
-                correlation { "Correlation" }, width { "Width" };
-        juce::TextButton resetButton { "Reset" };
-
-        juce::ComboBox targetBox;
-        juce::Slider targetSlider, ceilingSlider;
+        StageState stageState;
+        bool narrowPanelOpen = false, showFps = false;
+        bool hasHighlight = false;
+        stage::TrackId highlighted {};
 
         std::vector<link::LinkedTrack> tracks;
         std::vector<mix::TrackContribution> contributions;
-        juce::Rectangle<int> listArea, mixArea, targetArea, linkArea, targetTextArea, linkTextArea;
-        std::vector<Line> targetLines, linkLines;
+        mix::Coverage coverage;
         float smoothedUnaccounted = 0.0f;
         bool coverageWasValid = false;
+
+        juce::Rectangle<int> sideArea, footerArea;
+        juce::StringArray footerLines;
 
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MasterView)
     };

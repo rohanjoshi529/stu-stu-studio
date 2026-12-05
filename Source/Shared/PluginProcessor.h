@@ -5,6 +5,7 @@
 #include "Track/TrackChain.h"
 #include "Link/LinkReader.h"
 #include "Master/MixAnalysis.h"
+#include "Master/Stage/StageModel.h"
 
 namespace stu
 {
@@ -32,6 +33,16 @@ namespace stu
         link::Route masterRoute = link::Route::none;   // Track mode: where the Master was found
         bool sharedMemoryOk = false;
         bool tableFull = false;
+    };
+
+    /** Master mode's 3D stage choices (saved in the state). */
+    struct StageState
+    {
+        stage::CameraPreset camera = stage::CameraPreset::front;
+        stage::DepthMode depth = stage::DepthMode::relative;
+        bool trails = false;
+        bool sidePanelOpen = true;           // in windows 900 px wide or more
+        std::set<stage::TrackId> hidden;     // tracks hidden with the eye icon
     };
 
     class StuProcessor final : public juce::AudioProcessor,
@@ -103,6 +114,10 @@ namespace stu
         float getCeilingDbtp() const noexcept            { return ceilings[(size_t) targetPreset.load()].load(); }
         void setCeilingDbtp (float dbtp);
 
+        //== Master mode: 3D stage settings (message thread) ==========================
+        StageState getStageState() const;
+        void setStageState (const StageState&);
+
         //== Track name and colour ==================================================
         void updateTrackProperties (const TrackProperties&) override;   // from the DAW
         TrackIdentity getTrackIdentity() const;
@@ -144,6 +159,8 @@ namespace stu
         std::array<std::atomic<float>, mix::numTargetPresets> ceilings { mix::defaultCeilingDbtp, mix::defaultCeilingDbtp,
                                                                          mix::defaultCeilingDbtp, mix::defaultCeilingDbtp };
         void stateChanged();
+        mutable juce::CriticalSection stageLock;   // never taken on the audio thread
+        StageState stageState;
         link::TrackLink trackLink { link::LinkHub::get() };
         link::LinkReader linkReader { link::LinkHub::get() };
         juce::Uuid trackId;                 // guarded by identityLock

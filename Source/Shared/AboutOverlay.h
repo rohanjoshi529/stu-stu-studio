@@ -15,6 +15,7 @@ namespace stu
         void show();
         void hide();
 
+        std::function<void (bool)> onVisibilityChanged;   // true = shown
         void paint (juce::Graphics&) override;
         void mouseUp (const juce::MouseEvent&) override   { hide(); }
         bool keyPressed (const juce::KeyPress&) override;

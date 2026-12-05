@@ -37,6 +37,11 @@ StuEditor::StuEditor (StuProcessor& p)
 
     buildBodyForMode();
     addChildComponent (about);
+    about.onVisibilityChanged = [this] (bool shown)
+    {
+        if (body != nullptr)
+            body->setCoveredByOverlay (shown);
+    };
 
     rememberSize.action = [this]
     {

@@ -12,7 +12,8 @@ namespace stu
 
         /** value e.g. "-12.3", unit e.g. "LUFS" (drawn smaller), badge e.g. "CLIP" (next to the title). */
         void setValue (const juce::String& valueText, const juce::String& unitText,
-                       juce::Colour colour, const juce::String& badgeText = {});
+                       juce::Colour colour, const juce::String& badgeText = {},
+                       juce::Colour badgeColour = juce::Colour (0xffff4d5e));
         void setUiScale (float s);
 
         std::function<void()> onClick;
@@ -22,7 +23,7 @@ namespace stu
 
     private:
         juce::String title, value { "-" }, unit, badge;
-        juce::Colour valueColour;
+        juce::Colour valueColour, badgeColour { 0xffff4d5e };
         float uiScale = 1.0f;
     };
 

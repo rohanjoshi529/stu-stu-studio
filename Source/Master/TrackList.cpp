@@ -6,19 +6,23 @@ namespace stu
 {
 namespace
 {
-    const std::array<std::tuple<int, const char*, float, int>, 9> columnTable {{
-        { 0, "",           14.0f, 100 },
-        { 1, "Track",       0.0f, 100 },
-        { 2, "Link",       62.0f,  10 },
-        { 3, "Short-term", 82.0f,  90 },
-        { 4, "Peak",       70.0f,  60 },
-        { 5, "Pan",        54.0f,  80 },
-        { 6, "Width",      54.0f,  50 },
-        { 7, "Volume",     64.0f,  70 },
-        { 8, "Pan set",    58.0f,  40 },
+    struct ColumnInfo { int id; const char* title; float width; int priority; };
+
+    // Widths at UI scale 1 (0 = takes the remaining space). Lower priority = dropped first when narrow.
+    const std::array<ColumnInfo, 10> columnTable {{
+        { 0, "",          12.0f, 100 },
+        { 1, "Track",      0.0f, 100 },
+        { 2, "LUFS",      50.0f,  90 },
+        { 3, "Peak",      46.0f,  60 },
+        { 4, "Pan",       44.0f,  80 },
+        { 5, "Width",     44.0f,  50 },
+        { 6, "",          22.0f,  95 },
+        { 7, "Volume",    56.0f,  30 },
+        { 8, "Pan set",   52.0f,  20 },
+        { 9, "Link",      50.0f,  10 },
     }};
 
-    constexpr float minNameWidth = 110.0f;
+    constexpr float minNameWidth = 90.0f;
 
     bool sameId (const std::uint8_t* a, const std::uint8_t* b)   { return std::memcmp (a, b, 16) == 0; }
 }
@@ -33,32 +37,22 @@ struct TrackList::Rows final : public juce::Component
 
     int rowAt (int y) const   { return y / juce::jmax (1, owner.rowHeight); }
 
-    Column columnAt (int x, bool& found) const
-    {
-        for (const auto& [c, range] : owner.visibleColumns)
-            if (range.contains (x)) { found = true; return c; }
-
-        found = false;
-        return Column::name;
-    }
-
     void mouseMove (const juce::MouseEvent& e) override
     {
-        bool found = false;
-        const auto c = columnAt (e.x, found);
-        const bool editable = found && rowAt (e.y) < (int) owner.tracks.size()
-                              && (c == Column::volume || c == Column::panSetting);
-        setMouseCursor (editable ? juce::MouseCursor::UpDownResizeCursor : juce::MouseCursor::NormalCursor);
+        Column c;
+        const bool onRow = rowAt (e.y) < (int) owner.tracks.size() && owner.columnAt (e.x, c);
+        const bool editable = onRow && (c == Column::volume || c == Column::panSetting);
+        setMouseCursor (editable ? juce::MouseCursor::UpDownResizeCursor
+                                 : (onRow ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor));
     }
 
     void mouseDown (const juce::MouseEvent& e) override
     {
         dragRow = -1;
-        bool found = false;
-        const auto c = columnAt (e.x, found);
+        Column c;
         const int row = rowAt (e.y);
 
-        if (! found || row >= (int) owner.tracks.size() || (c != Column::volume && c != Column::panSetting))
+        if (! owner.columnAt (e.x, c) || row >= (int) owner.tracks.size() || (c != Column::volume && c != Column::panSetting))
             return;
 
         dragRow = row;
@@ -70,7 +64,7 @@ struct TrackList::Rows final : public juce::Component
 
     void mouseDrag (const juce::MouseEvent& e) override
     {
-        if (dragRow < 0)
+        if (dragRow < 0 || e.getDistanceFromDragStart() < 2)
             return;
 
         const float dy = (float) -e.getDistanceFromDragStartY() / owner.uiScale;
@@ -79,6 +73,32 @@ struct TrackList::Rows final : public juce::Component
                               ? juce::jlimit (-60.0f, 12.0f, dragStart + dy * 0.25f * fine)
                               : juce::jlimit (-1.0f, 1.0f, dragStart + dy * 0.01f * fine);
         send (value);
+    }
+
+    void mouseUp (const juce::MouseEvent& e) override
+    {
+        const bool wasDrag = dragRow >= 0;
+        dragRow = -1;
+
+        if (wasDrag || ! e.mouseWasClicked() || e.getNumberOfClicks() > 1)
+            return;
+
+        Column c;
+        const int row = rowAt (e.y);
+
+        if (! owner.columnAt (e.x, c) || row >= (int) owner.tracks.size())
+            return;
+
+        const auto id = stage::toTrackId (owner.tracks[(size_t) row].data.id);
+
+        if (c == Column::eye)
+        {
+            if (owner.onToggleHidden) owner.onToggleHidden (id);
+        }
+        else if (owner.onRowClicked)
+        {
+            owner.onRowClicked (id);
+        }
     }
 
     void mouseDoubleClick (const juce::MouseEvent& e) override
@@ -90,8 +110,6 @@ struct TrackList::Rows final : public juce::Component
 
         dragRow = -1;
     }
-
-    void mouseUp (const juce::MouseEvent&) override   { dragRow = -1; }
 
     void send (float value)
     {
@@ -137,16 +155,30 @@ void TrackList::setUiScale (float s)
     repaint();
 }
 
+void TrackList::setHidden (const std::set<stage::TrackId>& h)
+{
+    if (h != hidden)
+    {
+        hidden = h;
+        rows->repaint();
+    }
+}
+
+void TrackList::setHighlight (bool has, const stage::TrackId& id)
+{
+    if (has != hasHighlight || (has && id != highlighted))
+    {
+        hasHighlight = has;
+        highlighted = id;
+        rows->repaint();
+    }
+}
+
 void TrackList::setTracks (const std::vector<link::LinkedTrack>& newTracks, std::uint64_t now)
 {
     tracks = newTracks;
     lastNow = now;
-
-    // Stable order: by route, then slot (a slot belongs to one track for its whole life).
-    std::stable_sort (tracks.begin(), tracks.end(), [] (const auto& a, const auto& b)
-    {
-        return a.route != b.route ? (int) a.route < (int) b.route : a.slot < b.slot;
-    });
+    sortTracks();
 
     const int contentH = juce::jmax (viewport.getHeight(), rowHeight * (int) tracks.size());
 
@@ -156,16 +188,51 @@ void TrackList::setTracks (const std::vector<link::LinkedTrack>& newTracks, std:
     rows->repaint();
 }
 
-bool TrackList::isVisible (Column c) const
+void TrackList::sortTracks()
 {
-    return std::any_of (visibleColumns.begin(), visibleColumns.end(), [c] (const auto& p) { return p.first == c; });
+    // Default: a stable order (by route, then slot: a slot belongs to one track for its whole life).
+    std::stable_sort (tracks.begin(), tracks.end(), [] (const auto& a, const auto& b)
+    {
+        return a.route != b.route ? (int) a.route < (int) b.route : a.slot < b.slot;
+    });
+
+    if (! sorted)
+        return;
+
+    const auto key = [this] (const link::LinkedTrack& t) -> float
+    {
+        if (sortColumn == Column::loudness) return t.data.displayShortTermLufs;
+        if (sortColumn == Column::peak)     return juce::jmax (t.data.peakHoldDb[0], t.data.peakHoldDb[1]);
+        if (sortColumn == Column::pan)      return t.data.displayPan;
+        if (sortColumn == Column::width)    return t.data.displayWidth;
+        return 0.0f;
+    };
+
+    std::stable_sort (tracks.begin(), tracks.end(), [&] (const auto& a, const auto& b)
+    {
+        if (sortColumn == Column::name)
+        {
+            const int c = juce::String::fromUTF8 (a.data.name).compareNatural (juce::String::fromUTF8 (b.data.name));
+            return ascending ? c < 0 : c > 0;
+        }
+
+        return ascending ? key (a) < key (b) : key (a) > key (b);
+    });
+}
+
+bool TrackList::columnAt (int x, Column& column) const
+{
+    for (const auto& [c, range] : visibleColumns)
+        if (range.contains (x)) { column = c; return true; }
+
+    return false;
 }
 
 void TrackList::layOutColumns()
 {
     visibleColumns.clear();
     const int available = viewport.getMaximumVisibleWidth();
-    const int pad = juce::roundToInt (8.0f * uiScale);
+    const int pad = juce::roundToInt (6.0f * uiScale);
 
     // Drop the lowest-priority columns until everything fits.
     std::vector<int> included;
@@ -176,7 +243,7 @@ void TrackList::layOutColumns()
     {
         float w = minNameWidth * uiScale;
         for (int i : included)
-            w += std::get<2> (columnTable[(size_t) i]) * uiScale + (float) pad;
+            w += columnTable[(size_t) i].width * uiScale + (float) pad;
         return w;
     };
 
@@ -184,7 +251,7 @@ void TrackList::layOutColumns()
     {
         auto lowest = std::min_element (included.begin(), included.end(), [] (int a, int b)
         {
-            return std::get<3> (columnTable[(size_t) a]) < std::get<3> (columnTable[(size_t) b]);
+            return columnTable[(size_t) a].priority < columnTable[(size_t) b].priority;
         });
         included.erase (lowest);
     }
@@ -195,10 +262,9 @@ void TrackList::layOutColumns()
 
     for (int i : included)
     {
-        const auto& [id, title, baseW, priority] = columnTable[(size_t) i];
-        juce::ignoreUnused (title, priority);
-        const int w = baseW > 0.0f ? juce::roundToInt (baseW * uiScale) : nameW;
-        visibleColumns.push_back ({ (Column) id, { x, x + w } });
+        const auto& info = columnTable[(size_t) i];
+        const int w = info.width > 0.0f ? juce::roundToInt (info.width * uiScale) : nameW;
+        visibleColumns.push_back ({ (Column) info.id, { x, x + w } });
         x += w + pad;
     }
 }
@@ -214,24 +280,88 @@ juce::Rectangle<int> TrackList::cellBounds (Column c, int rowY) const
 
 void TrackList::resized()
 {
-    rowHeight = juce::roundToInt (26.0f * uiScale);
-    headerHeight = juce::roundToInt (24.0f * uiScale);
+    rowHeight = juce::roundToInt (24.0f * uiScale);
+    headerHeight = juce::roundToInt (22.0f * uiScale);
     viewport.setBounds (getLocalBounds().withTrimmedTop (headerHeight));
+    viewport.setScrollBarThickness (juce::jmax (6, juce::roundToInt (8.0f * uiScale)));
     layOutColumns();
     rows->setSize (viewport.getMaximumVisibleWidth(), juce::jmax (viewport.getHeight(), rowHeight * (int) tracks.size()));
 }
 
+//==============================================================================
+void TrackList::mouseMove (const juce::MouseEvent& e)
+{
+    Column c;
+    setMouseCursor (e.y < headerHeight && columnAt (e.x, c) && isSortable (c) ? juce::MouseCursor::PointingHandCursor
+                                                                             : juce::MouseCursor::NormalCursor);
+}
+
+void TrackList::mouseUp (const juce::MouseEvent& e)
+{
+    Column c;
+
+    if (e.y >= headerHeight || ! e.mouseWasClicked() || ! columnAt (e.x, c) || ! isSortable (c))
+        return;
+
+    // Click: sort by this column; again: reverse; a third time: back to the normal order.
+    if (! sorted || sortColumn != c)
+    {
+        sorted = true;
+        sortColumn = c;
+        ascending = c == Column::name || c == Column::pan;
+    }
+    else if (ascending == (c == Column::name || c == Column::pan))
+    {
+        ascending = ! ascending;
+    }
+    else
+    {
+        sorted = false;
+    }
+
+    sortTracks();
+    repaint();
+    rows->repaint();
+}
+
+void TrackList::drawEye (juce::Graphics& g, juce::Rectangle<float> r, bool open, juce::Colour colour)
+{
+    r = r.withSizeKeepingCentre (juce::jmin (r.getWidth(), r.getHeight() * 1.5f), r.getHeight() * 0.62f);
+    juce::Path eye;
+    eye.startNewSubPath (r.getX(), r.getCentreY());
+    eye.quadraticTo (r.getCentreX(), r.getY() - r.getHeight() * 0.45f, r.getRight(), r.getCentreY());
+    eye.quadraticTo (r.getCentreX(), r.getBottom() + r.getHeight() * 0.45f, r.getX(), r.getCentreY());
+    eye.closeSubPath();
+
+    const float stroke = juce::jmax (1.0f, r.getHeight() * 0.13f);
+    g.setColour (colour);
+    g.strokePath (eye, juce::PathStrokeType (stroke));
+
+    if (open)
+    {
+        const float d = r.getHeight() * 0.55f;
+        g.fillEllipse (juce::Rectangle<float> (d, d).withCentre (r.getCentre()));
+    }
+    else
+    {
+        g.drawLine (r.getX(), r.getBottom() + stroke, r.getRight(), r.getY() - stroke, stroke);
+    }
+}
+
 void TrackList::paint (juce::Graphics& g)
 {
-    // Column titles.
-    g.setColour (Colours::textDim);
+    // Column titles (sortable ones show an arrow when active).
     g.setFont (Theme::font (11.0f * uiScale, true));
 
     for (const auto& [c, range] : visibleColumns)
     {
-        const char* title = std::get<1> (columnTable[(size_t) c]);
-        g.drawText (juce::String (title).toUpperCase(), range.getStart(), 0, range.getLength(), headerHeight,
-                    juce::Justification::centredLeft, true);
+        juce::String title = juce::String (columnTable[(size_t) c].title).toUpperCase();
+
+        if (sorted && sortColumn == c)
+            title << (ascending ? juce::String (" ") + juce::String::charToString (0x25b2) : juce::String (" ") + juce::String::charToString (0x25bc));
+
+        g.setColour (sorted && sortColumn == c ? Colours::accent : Colours::textDim);
+        g.drawFittedText (title, range.getStart(), 0, range.getLength(), headerHeight, juce::Justification::centredLeft, 1, 0.7f);
     }
 
     g.setColour (Colours::panelOutline);
@@ -244,16 +374,16 @@ void TrackList::paint (juce::Graphics& g)
         g.drawFittedText ("No tracks connected on this channel yet.\n\n"
                           "Add Stu-Stu-Studio to each track (Track mode, same channel), "
                           "or run StuSim to try it without a DAW.",
-                          getLocalBounds().withTrimmedTop (headerHeight).reduced (juce::roundToInt (16.0f * uiScale)),
-                          juce::Justification::centredTop, 6, 0.9f);
+                          getLocalBounds().withTrimmedTop (headerHeight).reduced (juce::roundToInt (12.0f * uiScale)),
+                          juce::Justification::centredTop, 8, 0.9f);
     }
 }
 
 void TrackList::paintRows (juce::Graphics& g)
 {
     const auto clip = g.getClipBounds();
-    const auto font = Theme::font (13.0f * uiScale);
-    const auto bold = Theme::font (13.0f * uiScale, true);
+    const auto font = Theme::font (12.5f * uiScale);
+    const auto bold = Theme::font (12.5f * uiScale, true);
 
     for (int i = 0; i < (int) tracks.size(); ++i)
     {
@@ -264,10 +394,21 @@ void TrackList::paintRows (juce::Graphics& g)
 
         const auto& t = tracks[(size_t) i];
         const auto& d = t.data;
+        const auto id = stage::toTrackId (d.id);
+        const bool isHidden = hidden.count (id) > 0;
+        const bool isHighlighted = hasHighlight && id == highlighted;
         const bool inactive = t.stale || (d.flags & (link::flagBypassed | link::flagNoAudio)) != 0;
-        const float alpha = inactive ? 0.38f : 1.0f;
+        float alpha = inactive ? 0.38f : 1.0f;
 
-        if (i % 2 == 1)
+        if (isHidden)                     alpha *= 0.45f;
+        if (hasHighlight && ! isHighlighted) alpha *= 0.6f;
+
+        if (isHighlighted)
+        {
+            g.setColour (Colours::accent.withAlpha (0.18f));
+            g.fillRect (0, y, rows->getWidth(), rowHeight);
+        }
+        else if (i % 2 == 1)
         {
             g.setColour (Colours::background.withAlpha (0.35f));
             g.fillRect (0, y, rows->getWidth(), rowHeight);
@@ -308,15 +449,19 @@ void TrackList::paintRows (juce::Graphics& g)
 
         text (Column::name, name, Colours::text, true);
         text (Column::route, t.route == link::Route::sameProcess ? "DAW" : "Shared", Colours::textDim);
-        text (Column::loudness, format::loudness (d.displayShortTermLufs) + " LUFS", Colours::text);
+        text (Column::loudness, format::loudness (d.displayShortTermLufs), Colours::text);
 
         const float peak = juce::jmax (d.peakHoldDb[0], d.peakHoldDb[1]);
         const bool clipped = (d.flags & link::flagClipped) != 0;
-        text (Column::peak, format::decibels (peak) + (clipped ? " CLIP" : ""), clipped ? Colours::clip : Colours::text);
+        text (Column::peak, format::decibels (peak), clipped ? Colours::clip : Colours::text);
         text (Column::pan, format::pan (d.displayPan), Colours::text);
-        text (Column::width, format::percent (d.displayWidth) + " %", Colours::text);
+        text (Column::width, format::percent (d.displayWidth) + "%", Colours::text);
         text (Column::volume, format::volume (pendingFor (Column::volume, d.volumeDb)) + " dB", Colours::accent);
         text (Column::panSetting, format::pan (pendingFor (Column::panSetting, d.panSetting)), Colours::accent);
+
+        if (auto r = cellBounds (Column::eye, y); ! r.isEmpty())
+            drawEye (g, r.toFloat().reduced (0.0f, (float) rowHeight * 0.22f), ! isHidden,
+                     (isHidden ? Colours::textDim : Colours::text).withAlpha (isHidden ? 0.8f : 0.85f));
     }
 }
 }

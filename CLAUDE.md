@@ -83,9 +83,8 @@ track is mono in / stereo out) → Volume & Pan (Track mode only) → measure.
   per channel; Tracks show "Master (same DAW)" / "Master (shared mem)" / "No Master".
 - Flags in `TrackData::flags`: clipped, bypassed, no audio, simulated (StuSim), **bus**.
   The layout is unchanged since v1 (new flags use spare bits).
-- Master mode currently shows the live track list (`Source/Master/TrackList.*`) — Volume/Pan
-  draggable, buses marked "[Bus]" — plus the full-mix panel, the target panel and the
-  "Tracks & coverage" panel (`Source/Master/MasterView.*`).
+- Master mode's window (`Source/Master/MasterView.*`): the 3D stage in the middle, the side
+  panel (track list, `TrackList.*`) on the right, the Master panel (`MasterStrip.*`) at the bottom.
 
 ## Master mode: full-mix measurements, targets, coverage
 - Master mode measures the mix with the same `LevelAnalyzer`, with `setFullMixAnalysis (true)`
@@ -128,14 +127,54 @@ track is mono in / stereo out) → Volume & Pan (Track mode only) → measure.
   0/45°, fs/6 at 60°, fs/8 at 67.5° → -6.0 dBTP +0.2/-0.4; inter-sample +3 dBTP); EBU Tech
   3342 LRA cases 1–4 (±1 LU); balance; targets; coverage (pure and with 3 real noise
   tracks); the Bus flag over the link.
+- `Tests/StageTests.cpp`: pan/loudness/level mapping, depth lines, camera projection and glides,
+  picking, label non-overlap, model positions (relative/absolute), buses/stale/hidden/highlight,
+  2 s clip ring, 3 s trails, forgetting tracks.
 - Add a test for every new measurement or link feature.
 
 ## The 3D mapping
-- Left / right = **pan**
-- Front / back = **loudness** (louder = closer to the viewer)
-- Sphere size = **loudness**
-- Level column = **dB**
-- Sphere width = **stereo width**
+- Left / right = **pan** (floor marked L100, L50, C, R50, R100)
+- Front / back = **loudness**: short-term LUFS relative to the loudest track (0 dB front,
+  -30 dB back, labelled lines every 6 dB), or absolute LUFS (-6 front .. -36 back) — "Relative dB"
+  / "Absolute LUFS" button. Buses and hidden / greyed tracks don't set the 0 dB reference.
+- Sphere size = **loudness**; sphere sits on a **level column** (smoothed RMS dBFS, -60..0)
+  with a **peak-hold mark**; horizontal stretch = **stereo width**.
+- Clipping (sample >= 0 dBFS, or the Track's clip flag turning on) = red ring held 2 s.
+  Stale / bypassed / no audio = grey, translucent. Buses = wireframe. Optional trails (3 s).
+
+## Master mode: the 3D stage (`Source/Master/Stage/`)
+- **Data vs drawing are separate** so the look is easy to change:
+  - `StageMath.h` — pure maths (no JUCE): mapping, camera (`Camera`, `CameraRig` glides 0.6 s),
+    projection, picking (ray/sphere), label placement (`placeLabels`: priority order, move up/down,
+    hide if no room — never overlap). Unit-tested.
+  - `StageModel.*` — message thread, 30 Hz: shared track table -> `StageSnapshot` (positions,
+    sizes, clip-ring timers, trails, hidden/highlight). juce_core only. Unit-tested.
+  - `StageStyle.h` — **every colour and size of the stage**. Restyle here.
+  - `StageRenderer.*` — OpenGL 3.2 core (GLSL 150). One small shader program: every shape is a
+    quad (camera-facing, upright or on the floor) and the fragment shader draws the line /
+    sphere / wireframe / glow / ring / column / dot inside it. Premultiplied alpha, drawn back to
+    front, no depth buffer. Labels, axis text and the overlay buttons are drawn afterwards with
+    JUCE's OpenGL 2D context (vector text at the real pixel resolution).
+  - `StageView.*` — the component: owns the `OpenGLContext` (`setComponentPaintingEnabled (false)`,
+    continuous repainting only while showing, i.e. ~60 fps with vsync), the camera, mouse
+    (drag = orbit, wheel = zoom, double-click sphere = focus, click = highlight) and the buttons
+    drawn on top (Front / Top / Free 3D, Trails, Relative/Absolute, fps). Snapshot and camera are
+    shared with the GL thread under a CriticalSection (never the audio thread).
+- Renders at physical pixels (`getRenderingScale()`); text and line widths scale with the UI scale.
+- **Nothing may overlap the stage component** (an OpenGL view can't be covered on Windows):
+  panels sit around it; the About box pauses/hides it (`ModeView::setCoveredByOverlay`).
+- **No OpenGL 3.2** (or shader failure, or no context within 5 s while showing): the stage
+  detaches OpenGL and paints a message; everything else keeps working. On Windows JUCE falls back
+  to a legacy context and the version check catches it. `StageView::simulateMissingOpenGL` is a
+  test switch.
+- Top view = straight down with a narrow lens (flat pan-vs-level map) + finer grid (3 dB / 10%)
+  and exact numbers in the labels.
+- Side panel: sortable (click titles: asc / desc / normal), eye icon hides a track (saved), click a
+  row to highlight (dims the rest). Collapses below 900 px wide (the toggle bar reopens it).
+- Saved state: `stageCamera` (front/top/free), `stageDepthMode` (relative/absolute), `stageTrails`,
+  `stageSidePanel`, `stageHiddenTracks` (comma-separated hex track IDs).
+- Screenshots in the cloud: Mesa llvmpipe under `xvfb-run` with `openbox` running (JUCE needs a
+  window manager's atoms for `addToDesktop`); capture with `StageView::requestCapture`.
 
 ## Window resizing requirements (very important)
 - Both modes resize by dragging the bottom-right corner, using the host's VST3 resize
@@ -157,7 +196,7 @@ track is mono in / stereo out) → Volume & Pan (Track mode only) → measure.
 ## Code layout
 - `Source/Shared/` — processor, editor shell, header/branding, About box, theme, sizing.
 - `Source/Track/`  — Track-mode UI and Volume/Pan DSP.
-- `Source/Master/` — Master-mode UI (3D view goes here).
+- `Source/Master/` — Master-mode UI; `Source/Master/Stage/` — the 3D stage.
 - `Source/Shared/Link/` — the Track <-> Master link. `Source/StuSim/` — the simulator app.
 - `packaging/README-INSTALL.txt` — shipped inside the download zip.
 - JUCE version: `cmake/juce-version.txt` (JUCE 8, fetched with CMake FetchContent).

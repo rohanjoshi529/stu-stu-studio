@@ -19,6 +19,46 @@ namespace
     const juce::Identifier busProp      { "isBus" };
     const juce::Identifier targetProp   { "targetPreset" };
     const juce::Identifier customProp   { "targetCustomLufs" };
+    const juce::Identifier stageCameraProp  { "stageCamera" };
+    const juce::Identifier stageDepthProp   { "stageDepthMode" };
+    const juce::Identifier stageTrailsProp  { "stageTrails" };
+    const juce::Identifier stagePanelProp   { "stageSidePanel" };
+    const juce::Identifier stageHiddenProp  { "stageHiddenTracks" };
+
+    const char* cameraName (stage::CameraPreset p)
+    {
+        return p == stage::CameraPreset::top ? "top" : (p == stage::CameraPreset::free ? "free" : "front");
+    }
+
+    juce::String hiddenToText (const std::set<stage::TrackId>& hidden)
+    {
+        juce::StringArray ids;
+
+        for (const auto& id : hidden)
+            ids.add (juce::String::toHexString (id.data(), (int) id.size(), 0));
+
+        return ids.joinIntoString (",");
+    }
+
+    std::set<stage::TrackId> hiddenFromText (const juce::String& text)
+    {
+        std::set<stage::TrackId> hidden;
+
+        for (const auto& hex : juce::StringArray::fromTokens (text, ",", ""))
+        {
+            if (hex.length() != 32)
+                continue;
+
+            stage::TrackId id {};
+
+            for (int i = 0; i < 16; ++i)
+                id[(size_t) i] = (std::uint8_t) hex.substring (i * 2, i * 2 + 2).getHexValue32();
+
+            hidden.insert (id);
+        }
+
+        return hidden;
+    }
 
     juce::Identifier ceilingProp (mix::TargetPreset p)
     {
@@ -434,6 +474,28 @@ void StuProcessor::setCeilingDbtp (float dbtp)
         stateChanged();
 }
 
+StageState StuProcessor::getStageState() const
+{
+    const juce::ScopedLock sl (stageLock);
+    return stageState;
+}
+
+void StuProcessor::setStageState (const StageState& newState)
+{
+    {
+        const juce::ScopedLock sl (stageLock);
+
+        if (newState.camera == stageState.camera && newState.depth == stageState.depth && newState.trails == stageState.trails
+            && newState.sidePanelOpen == stageState.sidePanelOpen && newState.hidden == stageState.hidden)
+            return;
+
+        stageState = newState;
+    }
+
+    // Saved with the project; no change message (the view that changed it is up to date).
+    updateHostDisplay (ChangeDetails().withNonParameterStateChanged (true));
+}
+
 LinkStatus StuProcessor::getLinkStatus() const noexcept
 {
     LinkStatus s;
@@ -462,6 +524,15 @@ void StuProcessor::getStateInformation (juce::MemoryBlock& destData)
 
     for (int i = 0; i < mix::numTargetPresets; ++i)
         state.setProperty (ceilingProp (mix::presetFromIndex (i)), ceilings[(size_t) i].load(), nullptr);
+
+    {
+        const auto st = getStageState();
+        state.setProperty (stageCameraProp, cameraName (st.camera), nullptr);
+        state.setProperty (stageDepthProp, st.depth == stage::DepthMode::absolute ? "absolute" : "relative", nullptr);
+        state.setProperty (stageTrailsProp, st.trails, nullptr);
+        state.setProperty (stagePanelProp, st.sidePanelOpen, nullptr);
+        state.setProperty (stageHiddenProp, hiddenToText (st.hidden), nullptr);
+    }
 
     const auto id = getTrackIdentity();
     state.setProperty (nameProp, id.name, nullptr);
@@ -495,6 +566,19 @@ void StuProcessor::setStateInformation (const void* data, int sizeInBytes)
     mode.store (static_cast<int> (modeFromStateString (state.getProperty (modeProp, "track").toString())));
     channel.store (juce::jlimit (1, link::numChannels, static_cast<int> (state.getProperty (channelProp, 1))));
     bus.store (static_cast<bool> (state.getProperty (busProp, false)));
+
+    {
+        StageState st;
+        const auto camera = state.getProperty (stageCameraProp, "front").toString();
+        st.camera = camera == "top" ? stage::CameraPreset::top : (camera == "free" ? stage::CameraPreset::free : stage::CameraPreset::front);
+        st.depth = state.getProperty (stageDepthProp, "relative").toString() == "absolute" ? stage::DepthMode::absolute
+                                                                                             : stage::DepthMode::relative;
+        st.trails = static_cast<bool> (state.getProperty (stageTrailsProp, false));
+        st.sidePanelOpen = static_cast<bool> (state.getProperty (stagePanelProp, true));
+        st.hidden = hiddenFromText (state.getProperty (stageHiddenProp, "").toString());
+        const juce::ScopedLock sl (stageLock);
+        stageState = st;
+    }
 
     {
         const auto presetText = state.getProperty (targetProp, "streaming").toString();

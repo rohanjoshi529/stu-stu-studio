@@ -10,11 +10,12 @@ Readout::Readout (juce::String titleText)
 }
 
 void Readout::setValue (const juce::String& valueText, const juce::String& unitText,
-                        juce::Colour colour, const juce::String& badgeText)
+                        juce::Colour colour, const juce::String& badgeText, juce::Colour newBadgeColour)
 {
-    if (valueText == value && unitText == unit && colour == valueColour && badgeText == badge)
+    if (valueText == value && unitText == unit && colour == valueColour && badgeText == badge && newBadgeColour == badgeColour)
         return;   // nothing changed: no repaint
 
+    badgeColour = newBadgeColour;
     value = valueText;
     unit = unitText;
     valueColour = colour;
@@ -56,7 +57,7 @@ void Readout::paint (juce::Graphics& g)
         const auto badgeFont = Theme::font (titleFont.getHeight(), true);
         const float badgeW = juce::GlyphArrangement::getStringWidth (badgeFont, badge) + titleFont.getHeight() * 0.8f;
         auto badgeArea = titleArea.removeFromRight (juce::jmin (badgeW, titleArea.getWidth() * 0.6f));
-        g.setColour (Colours::clip);
+        g.setColour (badgeColour);
         g.fillRoundedRectangle (badgeArea.reduced (0.0f, titleArea.getHeight() * 0.08f), titleFont.getHeight() * 0.25f);
         g.setColour (Colours::background);
         g.setFont (badgeFont);

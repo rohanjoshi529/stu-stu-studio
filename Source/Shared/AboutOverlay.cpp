@@ -16,11 +16,18 @@ void AboutOverlay::show()
 {
     setVisible (true);
     toFront (true);
+
+    if (onVisibilityChanged)
+        onVisibilityChanged (true);
 }
 
 void AboutOverlay::hide()
 {
+    const bool wasVisible = isVisible();
     setVisible (false);
+
+    if (wasVisible && onVisibilityChanged)
+        onVisibilityChanged (false);
 }
 
 bool AboutOverlay::keyPressed (const juce::KeyPress& key)
